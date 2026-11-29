@@ -1,0 +1,154 @@
+# Setup guide
+
+From a fresh Mac to your first storage report in about 10 minutes. The tool
+is a read-only command-line program: it never moves, deletes or uploads files.
+
+## 1. Requirements
+
+| Need | Why | Check |
+| --- | --- | --- |
+| macOS | Paths, cache rules and cloud folders are macOS-specific | `sw_vers` |
+| Xcode Command Line Tools | Provides the C linker Rust needs | `xcode-select -p` |
+| Rust 1.85 or newer (stable) | The project uses Rust edition 2024 | `rustc --version` |
+| git | To get the code | `git --version` |
+| About 500 MB free | Build output in `target/` | |
+
+It was developed and tested on macOS 26 (Intel), and CI runs on GitHub's
+`macos-latest` runners.
+
+## 2. Install the tools
+
+```sh
+# Xcode Command Line Tools (skip if `xcode-select -p` prints a path)
+xcode-select --install
+
+# Rust via rustup, the official installer
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+source "$HOME/.cargo/env"
+rustc --version    # must be 1.85 or newer
+```
+
+If you use Homebrew instead: `brew install rustup && rustup-init -y`.
+Already have Rust? Run `rustup update stable`.
+
+## 3. Get and build the code
+
+```sh
+git clone https://github.com/RomanKameniev/what-i-am-storing.git
+cd what-i-am-storing
+cargo build --locked --release
+./target/release/what-i-am-storing --help
+```
+
+`--locked` uses the exact dependency versions in `Cargo.lock`.
+
+### Optional: put it on your PATH
+
+```sh
+cargo install --locked --path .
+what-i-am-storing --help
+```
+
+This copies the binary to `~/.cargo/bin`, which rustup adds to your PATH.
+The rest of this guide uses `what-i-am-storing`. Without installing, use
+`./target/release/what-i-am-storing` from the repository folder instead.
+
+## 4. Allow access to protected folders (optional)
+
+macOS blocks some folders under `~/Library`, such as Mail, Safari and
+Containers, until your terminal app has **Full Disk Access**:
+
+1. Open **System Settings → Privacy & Security → Full Disk Access**.
+2. Turn on your terminal app (Terminal, iTerm, or Visual Studio Code if you run
+   it from the built-in terminal).
+3. Quit and reopen the terminal.
+
+Without it the tool still works. Blocked folders are listed as errors with
+`Operation not permitted`, the report says **Partial scan**, and the exit code
+is 1. The tool only reads file metadata (sizes and dates), never file contents.
+
+## 5. First run
+
+Start small, then widen:
+
+```sh
+# 1. A quick look at one folder (one row per direct child folder)
+what-i-am-storing scan ~/Downloads --folder-depth 1
+
+# 2. Developer and cache data across your home folder (takes a few minutes)
+what-i-am-storing scan ~ --folder-depth 2
+
+# 3. The same as an offline HTML page
+what-i-am-storing scan ~ --folder-depth 2 --output html > "$TMPDIR/storage.html"
+open "$TMPDIR/storage.html"
+
+# 4. Save the report and track progress over time
+what-i-am-storing scan ~ --folder-depth 2 --save
+what-i-am-storing history
+open reports/index.html
+
+# 5. Which cloud drives have local folders on this Mac
+what-i-am-storing cloud scan
+```
+
+- Press **Ctrl+C** to stop a long scan. You still get the partial results,
+  and the exit code is 130.
+- `--save` writes into `./reports/` in your current folder; set another folder
+  with `--reports-dir`. Inside this repository, `reports/` is gitignored.
+- Each command has its own help, for example `what-i-am-storing scan --help`.
+
+Expected output for each step is shown in [samples/](samples/README.md).
+
+### Try it without scanning your own files
+
+```sh
+sh samples/generate.sh
+open samples/reports/index.html
+```
+
+This builds a small fake home folder in `/tmp/demo-home` and regenerates the
+sample reports from it. It needs the release build from step 3.
+
+## 6. Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Complete |
+| 1 | Partial: some paths could not be read (listed in the output), or history had unreadable lines |
+| 2 | Invalid input or a fatal error; no report is produced |
+| 130 | Cancelled with Ctrl+C; the partial report is still printed |
+
+## 7. Update and uninstall
+
+```sh
+# Update
+git pull
+cargo install --locked --path .      # or: cargo build --locked --release
+
+# Uninstall
+cargo uninstall what-i-am-storing
+rm -rf reports                       # saved reports and history, if you made any
+```
+
+## 8. For contributors
+
+These are the same checks CI runs:
+
+```sh
+rustup component add rustfmt clippy
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `cargo: command not found` | Run `source "$HOME/.cargo/env"` or open a new terminal |
+| `linker 'cc' not found` or `xcrun: error` | Install the Command Line Tools: `xcode-select --install` |
+| `feature edition2024 is required` | Rust is too old: `rustup update stable` |
+| `Operation not permitted` and **Partial scan** | Give your terminal Full Disk Access (step 4), or skip that folder with `--exclude 'Library/Mail'` |
+| `what-i-am-storing: command not found` | Use `./target/release/what-i-am-storing`, or install it (step 3) |
+| The home scan takes minutes | This is normal for millions of files. Scan a smaller folder, or add `--exclude` |
+| The HTML report shows itself in the results | Write the report outside the folder you are scanning (for example `$TMPDIR`) |

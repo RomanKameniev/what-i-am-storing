@@ -17,7 +17,11 @@ synthetic home folder.
 
 ## Get started
 
-On macOS with stable Rust installed, run from this repository:
+New to Rust or setting up a fresh Mac? Follow [SETUP.md](SETUP.md): it covers
+requirements, installation, Full Disk Access, a first run, exit codes, and
+troubleshooting.
+
+On macOS with stable Rust 1.85+ installed, run from this repository:
 
 ```sh
 cargo run --locked --release -- scan "$HOME/Downloads"
