@@ -10,3 +10,9 @@ form label { margin-top: 12px; }
 #expected-confirmation { overflow-wrap: anywhere; }
 #preview-items li, #outcomes li { margin: 14px 0; overflow-wrap: anywhere; }
 #report { border-top: 1px solid var(--border); margin-top: 32px; }
+#scan-bar { display: block; width: 100%; height: 14px; margin: 8px 0 4px; accent-color: var(--accent); }
+.scan-found { padding-left: 0; list-style: none; margin: 8px 0 0; max-height: 60vh; overflow-y: auto; }
+.scan-found li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border-top: 1px solid var(--border); padding: 8px 0; }
+.scan-found code { min-width: 0; overflow-wrap: anywhere; }
+.scan-found .item-detail { white-space: nowrap; }
+.scan-found .scanning .item-detail { color: var(--accent); font-weight: 650; }

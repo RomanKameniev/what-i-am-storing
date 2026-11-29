@@ -63,6 +63,26 @@ impl Dashboard {
         self.request_with(method, path, body, &self.address, Some(&self.token), None)
     }
 
+    /// Starts a background scan, waits for it to finish and returns the new state.
+    fn scan(&self) -> Value {
+        let (status, started) = self.request("POST", "/api/scan", &json!({}));
+        assert_eq!(status, 202, "{started}");
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let (status, progress) = self.request("GET", "/api/progress", &json!({}));
+            assert_eq!(status, 200, "{progress}");
+            if progress["running"] == false {
+                assert!(progress["error"].is_null(), "{progress}");
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "scan did not finish");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let (status, state) = self.request("GET", "/api/state", &json!({}));
+        assert_eq!(status, 200, "{state}");
+        state
+    }
+
     fn request_with(
         &self,
         method: &str,
@@ -113,6 +133,23 @@ impl Drop for Dashboard {
 }
 
 #[test]
+fn dashboard_progress_lists_every_top_level_item_found() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("many");
+    let home = parent.path().join("home");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    for index in 0..105 {
+        std::fs::write(root.join(format!("item-{index:03}")), vec![1; 4_096]).unwrap();
+    }
+    let dashboard = Dashboard::start(&root, &parent.path().join("reports"), &home, false);
+    dashboard.scan();
+    let (_, progress) = dashboard.request("GET", "/api/progress", &json!({}));
+    assert_eq!(progress["top_level_done"], 105, "{progress}");
+    assert_eq!(progress["found"].as_array().unwrap().len(), 105);
+}
+
+#[test]
 fn dashboard_rescans_a_fixed_root_and_saves_linked_offline_reports() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("project");
@@ -125,8 +162,21 @@ fn dashboard_rescans_a_fixed_root_and_saves_linked_offline_reports() {
     let (status, initial) = dashboard.request("GET", "/api/state", &json!({}));
     assert_eq!(status, 200);
     assert_eq!(initial["cleanup_enabled"], false);
-    let (status, first) = dashboard.request("POST", "/api/scan", &json!({}));
-    assert_eq!(status, 200, "{first}");
+    assert_eq!(initial["scanning"], false);
+    let first = dashboard.scan();
+    let (_, progress) = dashboard.request("GET", "/api/progress", &json!({}));
+    assert_eq!(progress["finished"], true, "{progress}");
+    assert_eq!(progress["top_level_total"], 1);
+    assert_eq!(progress["top_level_done"], 1);
+    assert_eq!(progress["files"], 1);
+    assert_eq!(progress["found"][0]["status"], "done");
+    assert_eq!(progress["found"][0]["files"], 1);
+    assert!(
+        progress["found"][0]["path"]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("node_modules")
+    );
     assert!(first["report_html"].as_str().unwrap().contains("64.0 KiB"));
     assert_eq!(first["candidates"].as_array().unwrap().len(), 1);
     assert!(
@@ -137,8 +187,7 @@ fn dashboard_rescans_a_fixed_root_and_saves_linked_offline_reports() {
     );
 
     std::fs::remove_file(root.join("node_modules/pkg/index.js")).unwrap();
-    let (status, second) = dashboard.request("POST", "/api/scan", &json!({}));
-    assert_eq!(status, 200, "{second}");
+    let second = dashboard.scan();
     assert_ne!(first["scan_id"], second["scan_id"]);
     assert!(
         second["report_html"]
@@ -228,8 +277,7 @@ fn dashboard_plans_only_exact_non_overlapping_candidates_from_the_current_scan()
         &json!({"path": root, "confirmation": "ALLOW"}),
     );
     assert_eq!(status, 200, "{allowed}");
-    let (status, scan) = dashboard.request("POST", "/api/scan", &json!({}));
-    assert_eq!(status, 200, "{scan}");
+    let scan = dashboard.scan();
     assert_eq!(scan["candidates"].as_array().unwrap().len(), 2);
     let (status, invalid) = dashboard.request(
         "POST",
@@ -266,7 +314,7 @@ fn dashboard_plans_only_exact_non_overlapping_candidates_from_the_current_scan()
     assert!(root.join("notes.txt").exists());
     assert!(root.join("node_modules/pkg/index.js").exists());
     assert!(root.join("web/node_modules/pkg/index.js").exists());
-    dashboard.request("POST", "/api/scan", &json!({}));
+    dashboard.scan();
     let (status, stale) = dashboard.request(
         "POST",
         "/api/plan",
@@ -301,7 +349,7 @@ fn dashboard_refuses_changed_previews_and_consumes_the_batch_without_moving_data
             .0,
         200
     );
-    let (_, scan) = dashboard.request("POST", "/api/scan", &json!({}));
+    let scan = dashboard.scan();
     let (_, plan) = dashboard.request(
         "POST",
         "/api/plan",
@@ -348,7 +396,7 @@ fn dashboard_exclusions_block_parent_cleanup_and_cancelled_previews_cannot_be_ap
         "/api/allow-root",
         &json!({"path": root, "confirmation": "ALLOW"}),
     );
-    let (_, scan) = dashboard.request("POST", "/api/scan", &json!({}));
+    let scan = dashboard.scan();
     let candidates = scan["candidates"].as_array().unwrap();
     let blocked = candidates
         .iter()

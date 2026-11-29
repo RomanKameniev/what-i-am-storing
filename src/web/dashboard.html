@@ -23,6 +23,15 @@
     <p id="status" role="status" aria-live="polite">Connecting to the local CLI session...</p>
     <p id="error" class="caution" role="alert" hidden></p>
   </section>
+  <section id="scan-progress" class="scan-notes" aria-labelledby="scan-progress-title" hidden>
+    <h2 id="scan-progress-title">Scan in progress</h2>
+    <label for="scan-bar" id="scan-bar-label">Top-level items finished</label>
+    <progress id="scan-bar"></progress>
+    <p id="scan-summary" class="muted"></p>
+    <h3 id="scan-found-count">Items found so far</h3>
+    <p class="muted">Every item found so far, largest first. Sizes grow while a folder is still being scanned; full details appear when the scan finishes.</p>
+    <ol id="scan-found" class="scan-found" aria-labelledby="scan-found-count" tabindex="0"></ol>
+  </section>
   <section id="cleanup-controls" class="cleanup" aria-labelledby="selection-title" hidden>
     <h2 id="selection-title">Select exact cleanup folders</h2>
     <p class="muted">Only recognized cache/build folders inside approved roots are supported. Quit the owning apps first. No arbitrary shell commands, permanent deletion or emptying Trash.</p>

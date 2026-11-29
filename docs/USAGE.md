@@ -226,6 +226,13 @@ and retains it only for the browser session.
    startup; the browser cannot supply a different scan root or shell command.
    Re-scans use the same exclusions and `--reports-dir` (default `reports`),
    saving offline reports and updating the history dashboard.
+   While the scan runs, a progress bar shows how many of the scan root's
+   top-level items are finished, with running entry, file and on-disk totals.
+   Every finished item and the one being scanned are listed largest first in
+   a scrollable list. The full report replaces the progress panel when the scan has been
+   saved. Reloading the page resumes the progress view; only one scan runs at
+   a time. Progress counts items, not bytes, so one large folder can hold
+   the bar still for a while.
 2. Expand **Approve a bounded cleanup root**, enter an absolute parent path
    inside the scan root, and type `ALLOW`. This uses the same persistent
    allowlist as the CLI. Whole-home, whole-volume and protected roots are refused.

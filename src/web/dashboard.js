@@ -123,6 +123,63 @@ const renderState = (next) => {
   updateSelection();
 };
 
+const plural = (count, word, many = `${word}s`) => `${count.toLocaleString()} ${count === 1 ? word : many}`;
+
+const renderProgress = (progress) => {
+  const bar = element("scan-bar");
+  if (progress.top_level_total > 0) {
+    bar.max = progress.top_level_total;
+    bar.value = progress.top_level_done;
+  } else {
+    bar.removeAttribute("value");
+  }
+  element("scan-bar-label").textContent = progress.top_level_total > 0
+    ? `${progress.top_level_done} of ${plural(progress.top_level_total, "top-level item")} finished`
+    : "Listing the scan root...";
+  element("scan-summary").textContent = `${plural(progress.examined, "entry", "entries")} examined, `
+    + `${plural(progress.files, "file")} found, ${progress.allocated_size} on disk so far `
+    + `(${progress.elapsed_seconds}s).`;
+  element("scan-found").replaceChildren(...progress.found.map((item) => {
+    const row = document.createElement("li");
+    row.className = item.status;
+    const path = document.createElement("code");
+    path.textContent = pathLabel(item.path);
+    const detail = document.createElement("span");
+    detail.className = "item-detail";
+    detail.textContent = `${item.allocated_size} · ${plural(item.files, "file")}${item.status === "scanning" ? " · scanning…" : ""}`;
+    row.append(path, detail);
+    return row;
+  }));
+  element("scan-found-count").textContent = `${plural(progress.found.length, "item")} found so far`;
+};
+
+const waitForScan = async () => {
+  element("scan-progress").hidden = false;
+  element("report").replaceChildren();
+  element("candidates").replaceChildren();
+  try {
+    for (;;) {
+      const progress = await api("/api/progress");
+      renderProgress(progress);
+      if (!progress.running) {
+        if (progress.error) throw new Error(`Scan did not complete: ${progress.error}`);
+        return;
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+    }
+  } finally {
+    element("scan-progress").hidden = true;
+  }
+};
+
+const scanAndRender = async () => {
+  await waitForScan();
+  renderState(await api("/api/state"));
+  element("status").textContent = state.scan_status === "complete"
+    ? "Scan saved. The inventory and progress comparison are updated."
+    : "Scan saved with incomplete coverage. Review scan errors; cleanup is disabled for this scan.";
+};
+
 const renderOutcomes = (outcomes) => {
   element("outcomes").replaceChildren();
   element("outcome-panel").hidden = outcomes.length === 0;
@@ -148,10 +205,8 @@ element("candidates").addEventListener("change", () => {
 
 element("rescan").addEventListener("click", () => command("Scanning and saving a new report. Large folders may take several minutes...", async () => {
   clearPreview();
-  renderState(await api("/api/scan", {}));
-  element("status").textContent = state.scan_status === "complete"
-    ? "Scan saved. The inventory and progress comparison are updated."
-    : "Scan saved with incomplete coverage. Review scan errors; cleanup is disabled for this scan.";
+  await api("/api/scan", {});
+  await scanAndRender();
 }));
 
 element("allow-root-form").addEventListener("submit", (event) => {
@@ -214,6 +269,11 @@ element("apply-form").addEventListener("submit", (event) => {
 command("Connecting to the local CLI session...", async () => {
   if (!token) throw new Error("Open the full dashboard URL printed by the running CLI.");
   renderState(await api("/api/state"));
+  if (state.scanning) {
+    element("status").textContent = "A scan is already running. Showing its progress...";
+    await scanAndRender();
+    return;
+  }
   element("status").textContent = state.cleanup_enabled
     ? "Ready. Re-scan to populate the inventory, then select and preview exact folders."
     : "Ready for read-only re-scans. Restart with --enable-cleanup to permit approved Trash plans.";

@@ -196,9 +196,12 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
                 &root,
                 &options,
                 || cancelled.load(Ordering::Relaxed),
-                |seen| {
+                |progress| {
                     if show_progress && last_update.elapsed() >= Duration::from_secs(1) {
-                        eprintln!("Scanning: {seen} entries examined");
+                        eprintln!(
+                            "Scanning: {} entries examined; {} of {} top-level items finished",
+                            progress.examined, progress.top_level_done, progress.top_level_total
+                        );
                         last_update = Instant::now();
                     }
                 },

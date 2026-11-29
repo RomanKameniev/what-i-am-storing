@@ -16,7 +16,7 @@ const DEFAULT_MIN_BYTES: u64 = 1;
 const DEFAULT_STALE_DAYS: u64 = 90;
 pub const DEFAULT_LIMIT: usize = 20;
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 pub struct ScanOptions {
     /// Skip a literal path relative to the scan root. Repeatable.
     #[arg(long, value_name = "RELATIVE_PATH")]
@@ -287,11 +287,32 @@ pub fn resolve_root(root: &Path) -> io::Result<(PathBuf, Metadata)> {
     Ok((supplied.canonicalize().map_err(root_error)?, metadata))
 }
 
+/// Live scan progress. Top-level entries are walked in order, so entries before
+/// `top_level_done` are complete and later ones have not started.
+#[derive(Clone, Default)]
+pub struct Progress {
+    pub examined: usize,
+    pub files: usize,
+    pub allocated_bytes: u64,
+    pub top_level_total: usize,
+    pub top_level_done: usize,
+    pub current_top_level: Option<usize>,
+    pub found: Vec<TopLevelProgress>,
+    pub finished: bool,
+}
+
+#[derive(Clone)]
+pub struct TopLevelProgress {
+    pub path: PathBuf,
+    pub files: usize,
+    pub allocated_bytes: u64,
+}
+
 pub fn scan(
     root: &Path,
     options: &ScanOptions,
     cancelled: impl Fn() -> bool,
-    mut progress: impl FnMut(usize),
+    mut report_progress: impl FnMut(&Progress),
 ) -> io::Result<Report> {
     let (root, root_metadata) = resolve_root(root)?;
     let root_device = root_metadata.dev();
@@ -308,15 +329,19 @@ pub fn scan(
         skipped: Skipped::default(),
         errors: Vec::new(),
     };
-    let mut pending = vec![(root.clone(), None)];
-    let mut examined = 0;
+    let mut pending = vec![(root.clone(), None, None)];
+    let mut progress = Progress::default();
 
-    while let Some((path, parent)) = pending.pop() {
+    while let Some((path, parent, top)) = pending.pop() {
         if cancelled() {
             break;
         }
-        examined += 1;
-        progress(examined);
+        progress.examined += 1;
+        if let Some(top) = top {
+            progress.top_level_done = top;
+            progress.current_top_level = Some(top);
+        }
+        report_progress(&progress);
         if exclusions.contains(&path) {
             inventory.skipped.excluded += 1;
             inventory.mark_unscanned(parent);
@@ -356,20 +381,45 @@ pub fn scan(
                 candidate: None,
             });
             let children = inventory.children(&path, &cancelled, folder);
+            if parent.is_none() {
+                progress.top_level_total = children.len();
+                progress.found = children
+                    .iter()
+                    .map(|child| TopLevelProgress {
+                        path: child.clone(),
+                        files: 0,
+                        allocated_bytes: 0,
+                    })
+                    .collect();
+            }
             pending.extend(
                 children
                     .into_iter()
+                    .enumerate()
                     .rev()
-                    .map(|child| (child, Some(folder))),
+                    .map(|(index, child)| (child, Some(folder), top.or(Some(index)))),
             );
         } else if let Some(parent) = parent.filter(|_| metadata.is_file()) {
-            inventory.file(path, parent, &metadata, now, options);
+            if let Some(bytes) = inventory.file(path, parent, &metadata, now, options) {
+                progress.files += 1;
+                progress.allocated_bytes += bytes;
+                if let Some(item) = top.and_then(|top| progress.found.get_mut(top)) {
+                    item.files += 1;
+                    item.allocated_bytes += bytes;
+                }
+            }
         } else {
             inventory.skipped.special_entries += 1;
             inventory.mark_unscanned(parent);
         }
     }
 
+    if !cancelled() {
+        progress.finished = true;
+        progress.top_level_done = progress.top_level_total;
+        progress.current_top_level = None;
+    }
+    report_progress(&progress);
     let mut exclusions: Vec<_> = exclusions.into_iter().collect();
     exclusions.sort_unstable();
     Ok(inventory.report(&root, options, &exclusions, cancelled))
@@ -473,11 +523,11 @@ impl Inventory {
         metadata: &Metadata,
         now: SystemTime,
         options: &ScanOptions,
-    ) {
+    ) -> Option<u64> {
         let link_count = metadata.nlink();
         if link_count > 1 && !self.seen_links.insert((metadata.dev(), metadata.ino())) {
             self.skipped.hard_link_aliases += 1;
-            return;
+            return None;
         }
         // POSIX stat reports allocation in 512-byte blocks, regardless of filesystem block size.
         let allocated_bytes = metadata.blocks() * 512;
@@ -500,12 +550,12 @@ impl Inventory {
             ..Totals::default()
         });
         if allocated_bytes < options.min_bytes {
-            return;
+            return Some(allocated_bytes);
         }
         if let Some(min_age) = options.min_age_days
             && activity_age_days.is_none_or(|days| days < min_age)
         {
-            return;
+            return Some(allocated_bytes);
         }
         let priority_group = match activity_age_days {
             Some(days) if days >= options.stale_days => PriorityGroup::PotentiallyStale,
@@ -527,6 +577,7 @@ impl Inventory {
             cleanup: cleanup_advice(&path),
         };
         self.files.push((path, parent, row));
+        Some(allocated_bytes)
     }
 
     fn report(
@@ -751,5 +802,56 @@ mod tests {
         let path = Path::new(OsStr::from_bytes(b"/example/\xff"));
         let report_path = serde_json::to_value(ReportPath::from(path)).unwrap();
         assert_eq!(report_path["path_bytes_hex"], "2f6578616d706c652fff");
+    }
+
+    #[test]
+    fn progress_lists_top_level_items_as_they_are_found_and_finished() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path();
+        fs::create_dir_all(root.join("a/nested")).unwrap();
+        fs::create_dir(root.join("b")).unwrap();
+        fs::write(root.join("a/nested/one.bin"), vec![1; 8192]).unwrap();
+        fs::write(root.join("a/two.bin"), vec![1; 4096]).unwrap();
+        fs::write(root.join("b/three.bin"), vec![1; 4096]).unwrap();
+        fs::write(root.join("top.txt"), b"x").unwrap();
+        let mut snapshots = Vec::new();
+        scan(
+            root,
+            &ScanOptions::with_limit(5),
+            || false,
+            |progress| {
+                snapshots.push(progress.clone());
+            },
+        )
+        .unwrap();
+
+        let first_b = snapshots
+            .iter()
+            .find(|progress| progress.current_top_level == Some(1))
+            .unwrap();
+        assert_eq!(first_b.top_level_total, 3);
+        assert_eq!(first_b.top_level_done, 1);
+        assert_eq!(first_b.found[0].files, 2);
+        assert!(first_b.found[0].allocated_bytes >= 12_288);
+        assert_eq!(first_b.found[1].files, 0);
+
+        let last = snapshots.last().unwrap();
+        assert!(last.finished);
+        assert_eq!(last.top_level_done, 3);
+        assert_eq!(last.files, 4);
+        let names: Vec<_> = last
+            .found
+            .iter()
+            .map(|item| item.path.file_name().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["a", "b", "top.txt"]);
+        assert_eq!(last.found[1].files, 1);
+        assert_eq!(
+            last.allocated_bytes,
+            last.found
+                .iter()
+                .map(|item| item.allocated_bytes)
+                .sum::<u64>()
+        );
     }
 }

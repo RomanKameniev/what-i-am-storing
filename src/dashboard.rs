@@ -1,6 +1,6 @@
 use crate::cleanup::{self, PlanInfo};
 use crate::ranking::CleanupTier;
-use crate::scan::{Report, ReportPath, ScanOptions, ScanStatus};
+use crate::scan::{Progress, Report, ReportPath, ScanOptions, ScanStatus};
 use crate::{format, history, web};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -9,13 +9,17 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 const MAX_BODY: usize = 16_384;
 const MAX_SELECTION: usize = 20;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
+
+type ScanResult = io::Result<(Report, history::History)>;
 
 pub(crate) struct Options {
     pub root: PathBuf,
@@ -34,6 +38,17 @@ struct Dashboard {
     batch: Option<Batch>,
     outcomes: Vec<Value>,
     cancelled: Arc<AtomicBool>,
+    scan: ScanState,
+}
+
+/// The single background re-scan and its latest progress snapshot.
+#[derive(Default)]
+struct ScanState {
+    worker: Option<JoinHandle<ScanResult>>,
+    progress: Arc<Mutex<Progress>>,
+    started: Option<Instant>,
+    finished_after: Option<Duration>,
+    error: Option<String>,
 }
 
 struct Batch {
@@ -130,15 +145,20 @@ pub(crate) fn serve(
         batch: None,
         outcomes: Vec::new(),
         cancelled: Arc::clone(&cancelled),
+        scan: ScanState::default(),
     };
     while !cancelled.load(Ordering::Relaxed) {
+        dashboard.finish_scan();
         let Some(mut request) = server.recv_timeout(Duration::from_millis(200))? else {
             continue;
         };
+        dashboard.finish_scan();
         let inline_report = valid_report_name(request.url());
         let result = handle(&mut request, &mut dashboard, &host, &origin, &token);
         let response = match result {
-            Ok((content_type, content)) => response(200, content_type, content, inline_report),
+            Ok((status, content_type, content)) => {
+                response(status, content_type, content, inline_report)
+            }
             Err(error) => {
                 eprintln!(
                     "Dashboard request rejected ({}): {}",
@@ -162,6 +182,10 @@ pub(crate) fn serve(
         if let Err(error) = request.respond(response) {
             eprintln!("Dashboard response could not be delivered: {error}");
         }
+    }
+    // The worker observes the same cancellation flag and does not save a partial report.
+    if let Some(worker) = dashboard.scan.worker.take() {
+        let _ = worker.join();
     }
     Ok(())
 }
@@ -240,7 +264,7 @@ fn handle(
     host: &str,
     origin: &str,
     token: &str,
-) -> Result<(&'static str, String), ApiError> {
+) -> Result<(u16, &'static str, String), ApiError> {
     if header(request, "Host") != Some(host)
         || header(request, "Origin").is_some_and(|value| value != origin)
         || header(request, "Sec-Fetch-Site") == Some("cross-site")
@@ -285,7 +309,7 @@ fn handle(
             _ => None,
         };
         if let Some((kind, content)) = asset {
-            return Ok((kind, content.into()));
+            return Ok((200, kind, content.into()));
         }
     }
     if !authenticated(request, token) {
@@ -304,11 +328,14 @@ fn handle(
         ));
     }
     if method == Method::Get && path == "/api/state" {
-        return Ok(("application/json", dashboard.state()?.to_string()));
+        return Ok((200, "application/json", dashboard.state()?.to_string()));
+    }
+    if method == Method::Get && path == "/api/progress" {
+        return Ok((200, "application/json", dashboard.progress().to_string()));
     }
     if method == Method::Get && valid_report_name(&path) {
         let page = fs::read_to_string(dashboard.options.reports_dir.join(&path[1..]))?;
-        return Ok(("text/html; charset=utf-8", page));
+        return Ok((200, "text/html; charset=utf-8", page));
     }
     if method != Method::Post {
         return Err(ApiError::new(404, "unknown dashboard route"));
@@ -316,7 +343,12 @@ fn handle(
     let result = match path.as_str() {
         "/api/scan" => {
             let _: Empty = body(request)?;
-            dashboard.rescan()?
+            dashboard.start_scan()?;
+            return Ok((
+                202,
+                "application/json",
+                json!({"scanning": true}).to_string(),
+            ));
         }
         "/api/allow-root" => dashboard.allow_root(body(request)?)?,
         "/api/plan" => dashboard.plan(body(request)?)?,
@@ -324,7 +356,7 @@ fn handle(
         "/api/cancel" => dashboard.cancel(body(request)?)?,
         _ => return Err(ApiError::new(404, "unknown dashboard command")),
     };
-    Ok(("application/json", result.to_string()))
+    Ok((200, "application/json", result.to_string()))
 }
 
 fn valid_report_name(path: &str) -> bool {
@@ -396,6 +428,8 @@ impl Dashboard {
             "cleanup_enabled": self.options.enable_cleanup,
             "scan_id": self.scan_id,
             "scan_status": self.report.as_ref().map(|report| report.scan_status),
+            "scanning": self.scan.worker.is_some(),
+            "scan_error": self.scan.error,
             "report_html": report_html,
             "outcomes": self.outcomes,
             "candidates": candidates,
@@ -403,7 +437,10 @@ impl Dashboard {
         }))
     }
 
-    fn rescan(&mut self) -> Result<Value, ApiError> {
+    fn start_scan(&mut self) -> Result<(), ApiError> {
+        if self.scan.worker.is_some() {
+            return Err(ApiError::new(409, "a scan is already running"));
+        }
         self.batch = None;
         self.report = None;
         self.scan_id.clear();
@@ -414,21 +451,120 @@ impl Dashboard {
                 "scan root changed; restart the dashboard",
             ));
         }
-        let scan = crate::scan::scan(
-            &self.options.root,
-            &self.options.scan,
-            || self.cancelled.load(Ordering::Relaxed),
-            |_| {},
-        )?;
-        let earlier = history::load(&self.options.reports_dir)?;
-        history::save(&self.options.reports_dir, &scan, |file| {
-            web::write_html(file, &scan, Some(&earlier))
-        })?;
-        crate::refresh_index(&self.options.reports_dir)?;
-        self.scan_id = cleanup::random_id()?;
-        self.baseline = Some(earlier);
-        self.report = Some(scan);
-        self.state()
+        let progress = Arc::new(Mutex::new(Progress::default()));
+        let shared = Arc::clone(&progress);
+        let cancelled = Arc::clone(&self.cancelled);
+        let root = self.options.root.clone();
+        let options = self.options.scan.clone();
+        let reports_dir = self.options.reports_dir.clone();
+        let worker = std::thread::Builder::new()
+            .name("dashboard-scan".into())
+            .spawn(move || {
+                let mut published = Instant::now();
+                let scan = crate::scan::scan(
+                    &root,
+                    &options,
+                    || cancelled.load(Ordering::Relaxed),
+                    |current| {
+                        // Cloning on every entry would dominate large scans.
+                        if current.finished || published.elapsed() >= PROGRESS_INTERVAL {
+                            *shared.lock().unwrap_or_else(PoisonError::into_inner) =
+                                current.clone();
+                            published = Instant::now();
+                        }
+                    },
+                )?;
+                if cancelled.load(Ordering::Relaxed) {
+                    return Err(io::Error::other(
+                        "dashboard stopped before the scan finished",
+                    ));
+                }
+                let earlier = history::load(&reports_dir)?;
+                history::save(&reports_dir, &scan, |file| {
+                    web::write_html(file, &scan, Some(&earlier))
+                })?;
+                crate::refresh_index(&reports_dir)?;
+                Ok((scan, earlier))
+            })?;
+        self.scan = ScanState {
+            worker: Some(worker),
+            progress,
+            started: Some(Instant::now()),
+            finished_after: None,
+            error: None,
+        };
+        Ok(())
+    }
+
+    /// Adopts a finished background scan; called before every request is handled.
+    fn finish_scan(&mut self) {
+        if !self
+            .scan
+            .worker
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+        {
+            return;
+        }
+        let worker = self.scan.worker.take().expect("checked worker");
+        self.scan.finished_after = self.scan.started.map(|started| started.elapsed());
+        let result = worker
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("scan worker panicked")));
+        match result.and_then(|scan| cleanup::random_id().map(|id| (scan, id))) {
+            Ok(((scan, earlier), id)) => {
+                self.scan_id = id;
+                self.baseline = Some(earlier);
+                self.report = Some(scan);
+            }
+            Err(error) => {
+                eprintln!("Dashboard scan did not complete: {error}");
+                self.scan.error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn progress(&self) -> Value {
+        let progress = self
+            .scan
+            .progress
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut found: Vec<_> = progress
+            .found
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                progress.finished
+                    || *index < progress.top_level_done
+                    || progress.current_top_level == Some(*index)
+            })
+            .collect();
+        found.sort_by_key(|(_, item)| std::cmp::Reverse(item.allocated_bytes));
+        let elapsed = self
+            .scan
+            .finished_after
+            .or_else(|| self.scan.started.map(|started| started.elapsed()))
+            .unwrap_or_default();
+        json!({
+            "running": self.scan.worker.is_some(),
+            "started": self.scan.started.is_some(),
+            "finished": progress.finished,
+            "error": self.scan.error,
+            "elapsed_seconds": elapsed.as_secs(),
+            "examined": progress.examined,
+            "files": progress.files,
+            "allocated_size": format::size(progress.allocated_bytes.into()),
+            "top_level_total": progress.top_level_total,
+            "top_level_done": progress.top_level_done,
+            "found": found.iter().map(|(index, item)| json!({
+                "path": ReportPath::from(item.path.as_path()),
+                "files": item.files,
+                "allocated_size": format::size(item.allocated_bytes.into()),
+                "status": if progress.finished || *index < progress.top_level_done { "done" } else { "scanning" },
+            })).collect::<Vec<_>>(),
+        })
     }
 
     fn allow_root(&mut self, approval: AllowRoot) -> Result<Value, ApiError> {
@@ -627,6 +763,7 @@ mod tests {
             }),
             outcomes: Vec::new(),
             cancelled: Arc::new(AtomicBool::new(false)),
+            scan: ScanState::default(),
         };
         let approval = || Approval {
             batch_id: id.into(),
