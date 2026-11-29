@@ -364,3 +364,20 @@ Acceptance:
   limitations. No background daemon is required.
 - Keep documentation clear about implemented versus proposed capabilities,
   tested platforms/providers/clients, and known blockers.
+
+## Distribution: Homebrew tap (planned)
+
+**Depends on:** a tagged CLI release that has passed the applicable release
+checks above. Cargo remains the supported install method until the tap is
+published and verified.
+
+- Align the version in `Cargo.toml` with the changelog and publish a tagged
+  GitHub release with a source archive and SHA-256 checksum.
+- Create `RomanKameniev/homebrew-tap` with a macOS-only formula that builds
+  from the release archive using `Cargo.lock`. Start with a source build;
+  prebuilt bottles and submission to `homebrew/core` are out of scope.
+- On Intel and Apple Silicon Macs, verify that
+  `brew install romankameniev/tap/what-i-am-storing` makes the Brew-installed
+  binary available on `PATH`. Use `brew test` to run a read-only scan of a
+  temporary fixture, and verify `brew upgrade` when a second release is available.
+- Once verified, add the install and upgrade commands to [SETUP.md](SETUP.md).
