@@ -45,13 +45,10 @@ enum Command {
         #[arg(long, default_value = "reports")]
         reports_dir: PathBuf,
     },
-    /// Preview one regenerable folder and move it to Trash after local approval.
+    /// Manage explicitly allowlisted cleanup roots and preview/apply Trash plans.
     Cleanup {
-        /// Explicit action scope; the selected item must be below this folder.
-        root: PathBuf,
-        /// Exact root-relative cleanup candidate directory.
-        #[arg(long, required = true, value_name = "RELATIVE_PATH")]
-        item: PathBuf,
+        #[command(subcommand)]
+        command: CleanupSubcommand,
     },
     /// Show saved scans and how much space changed between them.
     History {
@@ -88,6 +85,26 @@ enum McpCommand {
         #[arg(long)]
         root: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum CleanupSubcommand {
+    /// Explicitly allow a bounded folder as a future cleanup action scope.
+    AllowRoot { root: PathBuf },
+    /// Revoke a previously allowlisted cleanup action scope.
+    RevokeRoot { root: PathBuf },
+    /// Show persisted cleanup action scopes.
+    ListRoots,
+    /// Create a 15-minute immutable Trash plan for one eligible folder.
+    Plan {
+        /// Previously allowlisted action root.
+        root: PathBuf,
+        /// Exact root-relative cleanup candidate directory.
+        #[arg(long, required = true, value_name = "RELATIVE_PATH")]
+        item: PathBuf,
+    },
+    /// Approve and apply a previously created plan by its ID.
+    Apply { id: String },
 }
 
 #[derive(Subcommand)]
@@ -170,15 +187,30 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
             }
             scan.scan_status
         }
-        Command::Cleanup { root, item } => {
-            if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        Command::Cleanup { command } => {
+            if !matches!(command, CleanupSubcommand::ListRoots)
+                && (!io::stdin().is_terminal() || !io::stdout().is_terminal())
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "cleanup requires an interactive terminal for local approval",
+                    "cleanup policy, planning, and apply commands require an interactive terminal",
                 )
                 .into());
             }
-            cleanup::run(&root, &item, &mut io::stdin().lock(), &mut stdout)?;
+            let command = match command {
+                CleanupSubcommand::AllowRoot { root } => {
+                    cleanup::CleanupCommand::AllowRoot { root }
+                }
+                CleanupSubcommand::RevokeRoot { root } => {
+                    cleanup::CleanupCommand::RevokeRoot { root }
+                }
+                CleanupSubcommand::ListRoots => cleanup::CleanupCommand::ListRoots,
+                CleanupSubcommand::Plan { root, item } => {
+                    cleanup::CleanupCommand::Plan { root, item }
+                }
+                CleanupSubcommand::Apply { id } => cleanup::CleanupCommand::Apply { id },
+            };
+            cleanup::run(command, &mut io::stdin().lock(), &mut stdout)?;
             ScanStatus::Complete
         }
         Command::History {

@@ -206,37 +206,55 @@ and the log contain private paths. Delete the folder to purge history.
 ## Preview and move a cleanup candidate to Trash
 
 Cleanup is a separate interactive operation; scanning, saved reports, and MCP
-remain read-only. Select one supported regenerable folder using a
-root-relative path:
+remain read-only. First allow a bounded action root. Do not allow your home
+folder, a volume root, or a broad parent:
 
 ```sh
-what-i-am-storing cleanup "$HOME" --item "Library/Caches/example"
+what-i-am-storing cleanup allow-root "$HOME/Library/Caches"
+what-i-am-storing cleanup list-roots
 ```
 
-The command prints the exact folder, observed file count, logical bytes, and
-allocated-byte estimate. It then asks you to type `TRASH`. It refuses to run
-without an interactive terminal, and any other input cancels without changing
-files. After approval it rechecks the root, folder, and observed subtree
-metadata; if they changed, it refuses the action. The selected folder is moved
-to the operating system Trash, which may not free space until Trash is emptied.
-The tool never empties Trash or permanently removes files.
+Allowing a root requires typing `ALLOW`. Then create a persisted preview plan
+for one recognized regenerable folder beneath it:
 
-The action root is an invocation-scoped boundary, not a persistent policy
-allowlist. Only recognized tier-1 cache/build-artifact folders are eligible.
-System, backup, credential, synced, container, developer-managed, and app-state
-locations are not eligible. Symlinks, cross-volume entries, hard-linked files,
-special files, nested Git metadata, and unreadable/incomplete trees are refused.
-Use the owning tool for candidates such as Docker data or developer-managed
-simulators; those do not become eligible because they rank highly.
+```sh
+what-i-am-storing cleanup plan "$HOME/Library/Caches" --item "example"
+```
 
-This is the first cleanup increment: plans are not persisted, and there is no
-action journal or in-app restore flow. Restore a trashed item through Finder
-where supported. The offline HTML report still cannot execute cleanup actions;
-dashboard buttons, durable allowlists, and stronger race-resistant action
-handling remain planned. The OS Trash API accepts paths, so the final recheck
-cannot eliminate a concurrent replacement race between recheck and handoff.
-Treat the preview as a point-in-time review and do not run cleanup on folders
-being changed by another process.
+The plan reports the exact folder, observed file count, logical bytes, and
+allocated-byte estimate. It is bound to the action policy and observed subtree
+metadata, is stored privately, and expires after 15 minutes. Apply it by
+copying its ID from the plan output:
+
+```sh
+what-i-am-storing cleanup apply PLAN_ID
+```
+
+The apply command prints the preview again and asks you to type `TRASH PLAN_ID`
+exactly. Any other input cancels without moving files. Before and after
+approval, the command rechecks the plan, allowlist revision, root identity, and
+observed subtree; stale plans and plans already used are rejected. Changing
+the allowlist invalidates outstanding plans. Revoke a root with
+`what-i-am-storing cleanup revoke-root "$HOME/Library/Caches"`; revocation
+requires typing `REVOKE`.
+
+All policy, plan, and apply commands require an interactive terminal; listing
+roots does not. Only recognized tier-1 cache/build-artifact folders are
+eligible. System, backup, credential, synced, container, developer-managed,
+and app-state locations are not eligible. Symlinks, cross-volume entries,
+hard-linked files, special files, nested Git metadata, and unreadable/incomplete
+trees are refused. Use the owning tool for candidates such as Docker data or
+developer-managed simulators; those do not become eligible because they rank
+highly.
+
+The selected folder is moved to the operating system Trash, which may not free
+space until Trash is emptied. The tool never empties Trash or permanently
+removes files. Restore through Finder where supported; there is no action
+journal or in-app restore flow. The offline HTML report still cannot execute
+cleanup actions. The OS Trash API accepts paths, so the final recheck cannot
+eliminate a concurrent replacement race between recheck and handoff. Treat the
+preview as a point-in-time review and do not run cleanup on folders being
+changed by another process.
 
 ## Discover local cloud-drive roots
 

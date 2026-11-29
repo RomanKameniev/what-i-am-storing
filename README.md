@@ -117,7 +117,7 @@ Exit codes: `0` complete, `1` partial (some paths unreadable), `2` error,
 | Saved reports and progress history | ✅ Available |
 | Cloud drive discovery | ✅ Available (no quota or transfers) |
 | Read-only MCP server for agents | ✅ Available |
-| Interactive CLI cleanup preview, approval and Trash-first | ✅ Initial slice |
+| Interactive CLI cleanup allowlist, expiring plans, approval and Trash-first | ✅ Available |
 | Safe cleanup buttons in the dashboard | 🛠️ Planned |
 | Cloud offloading for one verified provider | 🛠️ Planned |
 | Interactive terminal dashboard | 🛠️ Planned |

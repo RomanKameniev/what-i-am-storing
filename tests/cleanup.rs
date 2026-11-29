@@ -1,17 +1,17 @@
-use std::fs;
 use std::process::Command;
 
 #[test]
-fn cleanup_never_runs_without_an_interactive_approval() {
+fn cleanup_allowlist_cannot_be_changed_without_interactive_approval() {
+    let home = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
-    let candidate = root.path().join("Library/Caches/example");
-    fs::create_dir_all(&candidate).unwrap();
-    fs::write(candidate.join("cache.db"), b"cache data").unwrap();
-
+    let policy = home
+        .path()
+        .join("Library/Application Support/what-i-am-storing/cleanup/policy.json");
     let output = Command::new(env!("CARGO_BIN_EXE_what-i-am-storing"))
         .arg("cleanup")
+        .arg("allow-root")
         .arg(root.path())
-        .args(["--item", "Library/Caches/example"])
+        .env("HOME", home.path())
         .output()
         .unwrap();
 
@@ -21,5 +21,5 @@ fn cleanup_never_runs_without_an_interactive_approval() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(candidate.join("cache.db").exists());
+    assert!(!policy.exists());
 }

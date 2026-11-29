@@ -1,9 +1,16 @@
+mod state;
+
 use crate::ranking::{CleanupTier, cleanup_advice, cleanup_candidate};
 use crate::scan;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, Metadata};
 use std::io::{self, BufRead, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const PLAN_TTL_SECONDS: u64 = 15 * 60;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct EntryIdentity {
@@ -55,23 +62,280 @@ struct Summary {
 }
 
 pub fn run(
-    root: &Path,
-    relative_item: &Path,
+    command: CleanupCommand,
     input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> io::Result<()> {
-    execute(root, relative_item, input, output, trash_item)
+    match command {
+        CleanupCommand::AllowRoot { root } => allow_root(&root, input, output),
+        CleanupCommand::RevokeRoot { root } => revoke_root(&root, input, output),
+        CleanupCommand::ListRoots => list_roots(output),
+        CleanupCommand::Plan { root, item } => create_plan(&root, &item, output),
+        CleanupCommand::Apply { id } => apply_plan(&id, input, output, trash_item),
+    }
 }
 
-fn execute(
+pub enum CleanupCommand {
+    AllowRoot { root: PathBuf },
+    RevokeRoot { root: PathBuf },
+    ListRoots,
+    Plan { root: PathBuf, item: PathBuf },
+    Apply { id: String },
+}
+
+fn allow_root(root: &Path, input: &mut impl BufRead, output: &mut impl Write) -> io::Result<()> {
+    let store = state::StateStore::from_home()?;
+    allow_root_with_store(root, input, output, &store)
+}
+
+fn allow_root_with_store(
     root: &Path,
-    relative_item: &Path,
     input: &mut impl BufRead,
     output: &mut impl Write,
-    move_to_trash: impl FnOnce(&Path) -> io::Result<()>,
+    store: &state::StateStore,
 ) -> io::Result<()> {
-    let preview = snapshot(root, relative_item)?;
-    writeln!(output, "Cleanup preview (no changes have been made)")?;
+    let (root, metadata) = resolve_action_root(root)?;
+    writeln!(output, "Cleanup action root: {}", display_path(&root))?;
+    writeln!(
+        output,
+        "Only recognized regenerable candidates under this exact folder may be planned."
+    )?;
+    if !request_confirmation(input, output, "ALLOW")? {
+        writeln!(
+            output,
+            "No approval received. The allowlist was not changed."
+        )?;
+        return Ok(());
+    }
+
+    let _lock = store.lock_policy()?;
+    let mut policy = store.load_policy()?;
+    let root_identity = state::AllowedRoot {
+        path_hex: hex_encode(root.as_os_str().as_bytes()),
+        device: metadata.dev(),
+        inode: metadata.ino(),
+    };
+    if let Some(existing) = policy
+        .allowed_roots
+        .iter()
+        .find(|entry| entry.path_hex == root_identity.path_hex)
+    {
+        if existing == &root_identity {
+            writeln!(output, "This action root is already allowlisted.")?;
+            return Ok(());
+        }
+        return Err(io::Error::other(
+            "this path now identifies a different folder; revoke its old allowlist entry first",
+        ));
+    }
+    policy.revision = policy
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| io::Error::other("cleanup policy revision overflow"))?;
+    policy.allowed_roots.push(root_identity);
+    policy
+        .allowed_roots
+        .sort_by(|a, b| a.path_hex.cmp(&b.path_hex));
+    store.save_policy(&policy)?;
+    writeln!(output, "Cleanup action root added to the allowlist.")?;
+    Ok(())
+}
+
+fn revoke_root(root: &Path, input: &mut impl BufRead, output: &mut impl Write) -> io::Result<()> {
+    let store = state::StateStore::from_home()?;
+    revoke_root_with_store(root, input, output, &store)
+}
+
+fn revoke_root_with_store(
+    root: &Path,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    store: &state::StateStore,
+) -> io::Result<()> {
+    let root = root_path_for_revocation(root)?;
+    writeln!(
+        output,
+        "Remove this cleanup action root: {}",
+        display_path(&root)
+    )?;
+    if !request_confirmation(input, output, "REVOKE")? {
+        writeln!(
+            output,
+            "No approval received. The allowlist was not changed."
+        )?;
+        return Ok(());
+    }
+
+    let _lock = store.lock_policy()?;
+    let mut policy = store.load_policy()?;
+    let path_hex = hex_encode(root.as_os_str().as_bytes());
+    let old_len = policy.allowed_roots.len();
+    policy
+        .allowed_roots
+        .retain(|entry| entry.path_hex != path_hex);
+    if old_len == policy.allowed_roots.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "cleanup action root is not allowlisted",
+        ));
+    }
+    policy.revision = policy
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| io::Error::other("cleanup policy revision overflow"))?;
+    store.save_policy(&policy)?;
+    writeln!(
+        output,
+        "Cleanup action root revoked. Existing plans are now invalid."
+    )?;
+    Ok(())
+}
+
+fn root_path_for_revocation(root: &Path) -> io::Result<PathBuf> {
+    match scan::resolve_root(root) {
+        Ok((root, _)) => Ok(root),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
+            ) =>
+        {
+            let supplied: PathBuf = root.components().collect();
+            if supplied
+                .components()
+                .any(|component| matches!(component, Component::ParentDir))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "use the canonical path to revoke a removed action root",
+                ));
+            }
+            let mut current = if supplied.is_absolute() {
+                supplied
+            } else {
+                std::env::current_dir()?.join(supplied)
+            };
+            let mut suffix = Vec::new();
+            loop {
+                match fs::symlink_metadata(&current) {
+                    Ok(metadata) if suffix.is_empty() && metadata.is_dir() => {
+                        return current.canonicalize();
+                    }
+                    Ok(_) if suffix.is_empty() => {
+                        let Some(name) = current.file_name() else {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                "cannot resolve action root for revocation",
+                            ));
+                        };
+                        suffix.push(name.to_os_string());
+                        if !current.pop() {
+                            return Err(io::Error::other(
+                                "could not resolve parent of action root",
+                            ));
+                        }
+                    }
+                    Ok(_) => {
+                        if !fs::metadata(&current)?.is_dir() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::NotADirectory,
+                                "parent of action root is not a directory",
+                            ));
+                        }
+                        let mut resolved = current.canonicalize()?;
+                        for component in suffix.iter().rev() {
+                            resolved.push(component);
+                        }
+                        return Ok(resolved);
+                    }
+                    Err(parent_error) if parent_error.kind() == io::ErrorKind::NotFound => {
+                        let Some(name) = current.file_name() else {
+                            return Err(parent_error);
+                        };
+                        suffix.push(name.to_os_string());
+                        if !current.pop() {
+                            return Err(io::Error::other(
+                                "could not resolve parent of removed action root",
+                            ));
+                        }
+                    }
+                    Err(parent_error) => return Err(parent_error),
+                }
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn list_roots(output: &mut impl Write) -> io::Result<()> {
+    let store = state::StateStore::from_home()?;
+    list_roots_with_store(output, &store)
+}
+
+fn list_roots_with_store(output: &mut impl Write, store: &state::StateStore) -> io::Result<()> {
+    let policy = store.load_policy()?;
+    if policy.allowed_roots.is_empty() {
+        writeln!(output, "No cleanup action roots are allowlisted.")?;
+        return Ok(());
+    }
+    writeln!(output, "Allowlisted cleanup action roots:")?;
+    for root in policy.allowed_roots {
+        let path = path_from_hex(&root.path_hex)?;
+        writeln!(
+            output,
+            "- {} (device {}, inode {})",
+            display_path(&path),
+            root.device,
+            root.inode
+        )?;
+    }
+    Ok(())
+}
+
+fn create_plan(root: &Path, relative_item: &Path, output: &mut impl Write) -> io::Result<()> {
+    let store = state::StateStore::from_home()?;
+    create_plan_with_store(root, relative_item, output, &store)
+}
+
+fn create_plan_with_store(
+    root: &Path,
+    relative_item: &Path,
+    output: &mut impl Write,
+    store: &state::StateStore,
+) -> io::Result<()> {
+    let (resolved_root, root_metadata) = resolve_action_root(root)?;
+    let initial_policy = store.load_policy()?;
+    verify_allowed_root(&initial_policy, &resolved_root, &root_metadata)?;
+    let preview = snapshot(&resolved_root, relative_item)?;
+    let now = unix_seconds()?;
+    prune_expired_plans(store, now)?;
+
+    let _lock = store.lock_policy()?;
+    let policy = store.load_policy()?;
+    verify_allowed_root(&policy, &resolved_root, &root_metadata)?;
+    if initial_policy.revision != policy.revision {
+        return Err(io::Error::other(
+            "cleanup policy changed while planning; create a fresh preview",
+        ));
+    }
+    let expires_at = now
+        .checked_add(PLAN_TTL_SECONDS)
+        .ok_or_else(|| io::Error::other("cleanup plan expiry overflow"))?;
+    let plan = StoredPlan::from_preview(
+        state::random_id()?,
+        policy.revision,
+        now,
+        expires_at,
+        &preview,
+    );
+    let bytes = serde_json::to_vec_pretty(&plan)?;
+    store.create_plan(&plan.id, &bytes)?;
+    writeln!(output, "Cleanup plan created: {}", plan.id)?;
+    writeln!(
+        output,
+        "Expires: {}",
+        crate::history::format_utc(expires_at)
+    )?;
     writeln!(output, "Item: {}", display_path(&preview.target))?;
     writeln!(
         output,
@@ -80,29 +344,122 @@ fn execute(
     )?;
     writeln!(
         output,
-        "This moves the exact selected folder to your operating-system Trash. It does not empty Trash or guarantee reclaimed space."
+        "No files were changed. Apply this exact plan in an interactive terminal."
     )?;
-    write!(output, "Type TRASH to approve this exact preview: ")?;
-    output.flush()?;
+    Ok(())
+}
 
-    let mut approval = String::new();
-    if input.read_line(&mut approval)? == 0 || approval.trim() != "TRASH" {
+fn apply_plan(
+    id: &str,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    move_to_trash: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let store = state::StateStore::from_home()?;
+    apply_plan_with_store(id, input, output, move_to_trash, &store)
+}
+
+fn apply_plan_with_store(
+    id: &str,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    move_to_trash: impl FnOnce(&Path) -> io::Result<()>,
+    store: &state::StateStore,
+) -> io::Result<()> {
+    if !state::valid_id(id) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "cleanup plan ID must be 32 lowercase hexadecimal characters",
+        ));
+    }
+    let now = unix_seconds()?;
+    prune_expired_plans(store, now)?;
+    let bytes = store.read_plan(id)?;
+    let plan: StoredPlan = serde_json::from_slice(&bytes)?;
+    plan.validate(id, now)?;
+    if store.is_plan_used(id)? {
+        return Err(io::Error::other("this cleanup plan has already been used"));
+    }
+    let preview = plan.preview()?;
+    if snapshot(&preview.root, &preview.relative_item)? != preview {
+        return Err(io::Error::other(
+            "the selected item changed since this plan was created; create a fresh preview",
+        ));
+    }
+    let policy = store.load_policy()?;
+    verify_plan_policy(&plan, &policy, &preview)?;
+    write_preview(output, &plan, &preview)?;
+    let expected = format!("TRASH {id}");
+    if !request_confirmation(input, output, &expected)? {
         writeln!(output, "No approval received. Nothing was moved.")?;
         return Ok(());
     }
 
-    let current = snapshot(root, relative_item)?;
-    if current != preview {
+    let _lock = store.lock_policy()?;
+    let current_bytes = store.read_plan(id)?;
+    if current_bytes != bytes {
+        return Err(io::Error::other(
+            "cleanup plan changed after preview; no action was taken",
+        ));
+    }
+    let current_plan: StoredPlan = serde_json::from_slice(&current_bytes)?;
+    let policy = store.load_policy()?;
+    let now = unix_seconds()?;
+    current_plan.validate(id, now)?;
+    verify_plan_policy(&current_plan, &policy, &preview)?;
+    let current_preview = snapshot(&preview.root, &preview.relative_item)?;
+    if current_preview != preview {
         return Err(io::Error::other(
             "the selected item changed after preview; no action was taken",
         ));
     }
-    move_to_trash(&preview.target)?;
+    store.claim_plan(id)?;
+    move_to_trash(&preview.target).map_err(|error| {
+        io::Error::other(format!(
+            "cleanup plan was consumed but Trash failed; review the item before creating a new plan: {error}"
+        ))
+    })?;
     writeln!(
         output,
         "Moved to Trash. Space may remain occupied until you empty Trash."
     )?;
     Ok(())
+}
+
+fn write_preview(output: &mut impl Write, plan: &StoredPlan, preview: &Preview) -> io::Result<()> {
+    writeln!(output, "Cleanup plan preview (no changes have been made)")?;
+    writeln!(output, "Plan: {}", plan.id)?;
+    writeln!(output, "Item: {}", display_path(&preview.target))?;
+    writeln!(
+        output,
+        "Contents: {} files; {} logical bytes; {} allocated bytes (estimate)",
+        preview.file_count, preview.logical_bytes, preview.allocated_bytes
+    )?;
+    writeln!(
+        output,
+        "Destination: operating-system Trash. This does not empty Trash or guarantee reclaimed space."
+    )?;
+    writeln!(
+        output,
+        "Plan expires: {}",
+        crate::history::format_utc(plan.expires_at)
+    )
+}
+
+fn request_confirmation(
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    expected: &str,
+) -> io::Result<bool> {
+    write!(output, "Type {expected} exactly to approve: ")?;
+    output.flush()?;
+    let mut approval = String::new();
+    if input.read_line(&mut approval)? == 0 {
+        return Ok(false);
+    }
+    let approval = approval.strip_suffix('\n').unwrap_or(&approval);
+    let approval = approval.strip_suffix('\r').unwrap_or(approval);
+    Ok(approval == expected)
 }
 
 fn trash_item(path: &Path) -> io::Result<()> {
@@ -138,6 +495,275 @@ fn snapshot(root: &Path, relative_item: &Path) -> io::Result<Preview> {
         logical_bytes: summary.logical_bytes,
         allocated_bytes: summary.allocated_bytes,
     })
+}
+
+fn resolve_action_root(root: &Path) -> io::Result<(PathBuf, Metadata)> {
+    let (root, metadata) = scan::resolve_root(root)?;
+    let path_advice = cleanup_advice(&root);
+    if is_protected_category(path_advice.category) {
+        return Err(path_error(
+            "refusing action root",
+            &root,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "protected locations cannot be allowlisted",
+            ),
+        ));
+    }
+
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("HOME is unavailable"))?
+        .canonicalize()?;
+    if root == Path::new("/") || root == home || home.starts_with(&root) {
+        return Err(path_error(
+            "refusing broad action root",
+            &root,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "volume roots and home-directory ancestors cannot be allowlisted",
+            ),
+        ));
+    }
+    let parent = root
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "action root has no parent"))?;
+    if fs::metadata(parent)?.dev() != metadata.dev() {
+        return Err(path_error(
+            "refusing volume root",
+            &root,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a whole-volume root cannot be allowlisted",
+            ),
+        ));
+    }
+    Ok((root, metadata))
+}
+
+fn verify_allowed_root(policy: &state::Policy, root: &Path, metadata: &Metadata) -> io::Result<()> {
+    let path_hex = hex_encode(root.as_os_str().as_bytes());
+    if policy.allowed_roots.iter().any(|entry| {
+        entry.path_hex == path_hex
+            && entry.device == metadata.dev()
+            && entry.inode == metadata.ino()
+    }) {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "action root is not allowlisted with this filesystem identity",
+    ))
+}
+
+fn verify_plan_policy(
+    plan: &StoredPlan,
+    policy: &state::Policy,
+    preview: &Preview,
+) -> io::Result<()> {
+    if plan.policy_revision != policy.revision {
+        return Err(io::Error::other(
+            "cleanup policy changed after this plan was created",
+        ));
+    }
+    if policy.allowed_roots.iter().any(|root| {
+        root.path_hex == hex_encode(preview.root.as_os_str().as_bytes())
+            && root.device == preview.root_device
+            && root.inode == preview.root_inode
+    }) {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "the plan's action root is no longer allowlisted",
+    ))
+}
+
+fn prune_expired_plans(store: &state::StateStore, now: u64) -> io::Result<()> {
+    let _lock = store.lock_policy()?;
+    for id in store.plan_ids()? {
+        let bytes = store.read_plan(&id)?;
+        let plan: StoredPlan = serde_json::from_slice(&bytes)?;
+        if plan.expires_at <= now {
+            store.remove_plan(&id)?;
+        } else {
+            plan.validate(&id, now)?;
+        }
+    }
+    Ok(())
+}
+
+fn unix_seconds() -> io::Result<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .map_err(|error| io::Error::other(format!("system clock is before Unix epoch: {error}")))
+}
+
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
+struct StoredPlan {
+    schema_version: u32,
+    id: String,
+    created_at: u64,
+    expires_at: u64,
+    policy_revision: u64,
+    root_path_hex: String,
+    root_device: u64,
+    root_inode: u64,
+    relative_item_hex: String,
+    entries: Vec<StoredEntry>,
+    file_count: usize,
+    logical_bytes: u128,
+    allocated_bytes: u128,
+}
+
+impl StoredPlan {
+    fn from_preview(
+        id: String,
+        policy_revision: u64,
+        created_at: u64,
+        expires_at: u64,
+        preview: &Preview,
+    ) -> Self {
+        Self {
+            schema_version: 1,
+            id,
+            created_at,
+            expires_at,
+            policy_revision,
+            root_path_hex: hex_encode(preview.root.as_os_str().as_bytes()),
+            root_device: preview.root_device,
+            root_inode: preview.root_inode,
+            relative_item_hex: hex_encode(preview.relative_item.as_os_str().as_bytes()),
+            entries: preview.entries.iter().map(StoredEntry::from).collect(),
+            file_count: preview.file_count,
+            logical_bytes: preview.logical_bytes,
+            allocated_bytes: preview.allocated_bytes,
+        }
+    }
+
+    fn validate(&self, id: &str, now: u64) -> io::Result<()> {
+        if self.schema_version != 1
+            || self.id != id
+            || self.created_at > now
+            || self.expires_at <= self.created_at
+            || self.expires_at - self.created_at != PLAN_TTL_SECONDS
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cleanup plan is malformed or has an unsupported version",
+            ));
+        }
+        if self.expires_at <= now {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cleanup plan expired; create a fresh preview",
+            ));
+        }
+        Ok(())
+    }
+
+    fn preview(&self) -> io::Result<Preview> {
+        let root = path_from_hex(&self.root_path_hex)?;
+        if !root.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cleanup plan root must be absolute",
+            ));
+        }
+        let relative_item = path_from_hex(&self.relative_item_hex)?;
+        let relative_item = validate_relative_item(&relative_item)?;
+        let entries = self
+            .entries
+            .iter()
+            .map(StoredEntry::to_identity)
+            .collect::<io::Result<Vec<_>>>()?;
+        Ok(Preview {
+            target: root.join(&relative_item),
+            root,
+            relative_item,
+            root_device: self.root_device,
+            root_inode: self.root_inode,
+            entries,
+            file_count: self.file_count,
+            logical_bytes: self.logical_bytes,
+            allocated_bytes: self.allocated_bytes,
+        })
+    }
+}
+
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
+struct StoredEntry {
+    relative_path_hex: String,
+    device: u64,
+    inode: u64,
+    mode: u32,
+    links: u64,
+    size: u64,
+    allocated_blocks: u64,
+    modified_seconds: i64,
+    modified_nanoseconds: i64,
+}
+
+impl From<&EntryIdentity> for StoredEntry {
+    fn from(entry: &EntryIdentity) -> Self {
+        Self {
+            relative_path_hex: hex_encode(entry.relative_path.as_os_str().as_bytes()),
+            device: entry.device,
+            inode: entry.inode,
+            mode: entry.mode,
+            links: entry.links,
+            size: entry.size,
+            allocated_blocks: entry.allocated_blocks,
+            modified_seconds: entry.modified_seconds,
+            modified_nanoseconds: entry.modified_nanoseconds,
+        }
+    }
+}
+
+impl StoredEntry {
+    fn to_identity(&self) -> io::Result<EntryIdentity> {
+        Ok(EntryIdentity {
+            relative_path: path_from_hex(&self.relative_path_hex)?,
+            device: self.device,
+            inode: self.inode,
+            mode: self.mode,
+            links: self.links,
+            size: self.size,
+            allocated_blocks: self.allocated_blocks,
+            modified_seconds: self.modified_seconds,
+            modified_nanoseconds: self.modified_nanoseconds,
+        })
+    }
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn path_from_hex(value: &str) -> io::Result<PathBuf> {
+    let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "cleanup plan contains malformed path data",
+        ));
+    }
+    let bytes = pairs
+        .iter()
+        .map(|pair| {
+            let high = (pair[0] as char).to_digit(16);
+            let low = (pair[1] as char).to_digit(16);
+            match (high, low) {
+                (Some(high), Some(low)) => Ok(((high << 4) | low) as u8),
+                _ => Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "cleanup plan contains malformed path data",
+                )),
+            }
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
 }
 
 fn validate_relative_item(item: &Path) -> io::Result<PathBuf> {
@@ -371,99 +997,6 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     #[test]
-    fn preview_requires_the_explicit_trash_token() {
-        let root = tempfile::tempdir().unwrap();
-        let candidate = root.path().join("Library/Caches/example");
-        fs::create_dir_all(&candidate).unwrap();
-        fs::write(candidate.join("cache.db"), b"cache data").unwrap();
-
-        let mut output = Vec::new();
-        let mut moved = false;
-        execute(
-            root.path(),
-            Path::new("Library/Caches/example"),
-            &mut Cursor::new(b"no\n"),
-            &mut output,
-            |_| {
-                moved = true;
-                Ok(())
-            },
-        )
-        .unwrap();
-
-        assert!(!moved);
-        assert!(candidate.join("cache.db").exists());
-        assert!(
-            String::from_utf8(output)
-                .unwrap()
-                .contains("Nothing was moved")
-        );
-    }
-
-    #[test]
-    fn approval_moves_only_the_exact_previewed_candidate() {
-        let root = tempfile::tempdir().unwrap();
-        let candidate = root.path().join("Library/Caches/example");
-        fs::create_dir_all(&candidate).unwrap();
-        fs::write(candidate.join("cache.db"), b"cache data").unwrap();
-
-        let mut output = Vec::new();
-        let mut moved = None;
-        execute(
-            root.path(),
-            Path::new("Library/Caches/example"),
-            &mut Cursor::new(b"TRASH\n"),
-            &mut output,
-            |path| {
-                moved = Some(path.to_path_buf());
-                Ok(())
-            },
-        )
-        .unwrap();
-
-        assert_eq!(
-            moved.as_deref(),
-            Some(candidate.canonicalize().unwrap().as_path())
-        );
-        assert!(
-            String::from_utf8(output)
-                .unwrap()
-                .contains("Moved to Trash")
-        );
-    }
-
-    #[test]
-    fn changed_contents_invalidate_approval() {
-        let root = tempfile::tempdir().unwrap();
-        let candidate = root.path().join("Library/Caches/example");
-        fs::create_dir_all(&candidate).unwrap();
-        let file = candidate.join("cache.db");
-        fs::write(&file, b"cache data").unwrap();
-
-        let mut output = Vec::new();
-        let mut input = ChangeOnRead {
-            input: Cursor::new(b"TRASH\n"),
-            file,
-            changed: false,
-        };
-        let mut moved = false;
-        let error = execute(
-            root.path(),
-            Path::new("Library/Caches/example"),
-            &mut input,
-            &mut output,
-            |_| {
-                moved = true;
-                Ok(())
-            },
-        )
-        .unwrap_err();
-
-        assert!(error.to_string().contains("changed after preview"));
-        assert!(!moved);
-    }
-
-    #[test]
     fn refuses_user_data_and_parent_traversal() {
         let root = tempfile::tempdir().unwrap();
         let user_data = root.path().join("Documents");
@@ -525,8 +1058,267 @@ mod tests {
         assert!(snapshot(root.path(), Path::new("project/target/debug")).is_err());
     }
 
+    #[test]
+    fn declining_to_allow_a_root_does_not_change_policy() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        fs::create_dir(&root).unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+        let mut output = Vec::new();
+
+        allow_root_with_store(&root, &mut Cursor::new(b"NO\n"), &mut output, &store).unwrap();
+
+        assert!(store.load_policy().unwrap().allowed_roots.is_empty());
+        assert_eq!(store.load_policy().unwrap().revision, 0);
+        assert!(
+            String::from_utf8(output)
+                .unwrap()
+                .contains("allowlist was not changed")
+        );
+    }
+
+    #[test]
+    fn changed_contents_invalidate_the_persisted_plan() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        let candidate = root.join("Library/Caches/example");
+        fs::create_dir_all(&candidate).unwrap();
+        let file = candidate.join("cache.db");
+        fs::write(&file, b"cache data").unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+        allow_root_with_store(&root, &mut Cursor::new(b"ALLOW\n"), &mut Vec::new(), &store)
+            .unwrap();
+        let mut plan_output = Vec::new();
+        create_plan_with_store(
+            &root,
+            Path::new("Library/Caches/example"),
+            &mut plan_output,
+            &store,
+        )
+        .unwrap();
+        let plan_output = String::from_utf8(plan_output).unwrap();
+        let id = plan_output
+            .lines()
+            .next()
+            .unwrap()
+            .split(": ")
+            .nth(1)
+            .unwrap();
+        let mut input = ChangeOnRead {
+            input: Cursor::new(format!("TRASH {id}\n").into_bytes()),
+            file,
+            changed: false,
+        };
+        let mut moved = false;
+        let error = apply_plan_with_store(
+            id,
+            &mut input,
+            &mut Vec::new(),
+            |_| {
+                moved = true;
+                Ok(())
+            },
+            &store,
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("changed after preview"));
+        assert!(!moved);
+    }
+
+    #[test]
+    fn allowlist_plan_and_apply_are_expiring_and_single_use() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        let candidate = root.join("Library/Caches/example");
+        fs::create_dir_all(&candidate).unwrap();
+        fs::write(candidate.join("cache.db"), b"cache data").unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+
+        assert!(
+            create_plan_with_store(
+                &root,
+                Path::new("Library/Caches/example"),
+                &mut Vec::new(),
+                &store
+            )
+            .is_err()
+        );
+
+        let mut output = Vec::new();
+        allow_root_with_store(&root, &mut Cursor::new(b"ALLOW\n"), &mut output, &store).unwrap();
+        assert_eq!(store.load_policy().unwrap().revision, 1);
+
+        output.clear();
+        create_plan_with_store(
+            &root,
+            Path::new("Library/Caches/example"),
+            &mut output,
+            &store,
+        )
+        .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        let id = output
+            .lines()
+            .next()
+            .unwrap()
+            .strip_prefix("Cleanup plan created: ")
+            .unwrap();
+        let bytes = store.read_plan(id).unwrap();
+        let plan: StoredPlan = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(plan.expires_at - plan.created_at, PLAN_TTL_SECONDS);
+        assert!(plan.validate(id, plan.expires_at).is_err());
+
+        let incorrect_approval = format!("TRASH {id} \n");
+        let mut moved = false;
+        let mut output = Vec::new();
+        apply_plan_with_store(
+            id,
+            &mut Cursor::new(incorrect_approval.as_bytes()),
+            &mut output,
+            |_| {
+                moved = true;
+                Ok(())
+            },
+            &store,
+        )
+        .unwrap();
+        assert!(!moved);
+        assert!(!store.is_plan_used(id).unwrap());
+        assert!(
+            String::from_utf8(output)
+                .unwrap()
+                .contains("Nothing was moved")
+        );
+
+        let approval = format!("TRASH {id}\n");
+        let mut moved = None;
+        apply_plan_with_store(
+            id,
+            &mut Cursor::new(approval.as_bytes()),
+            &mut Vec::new(),
+            |path| {
+                moved = Some(path.to_path_buf());
+                Ok(())
+            },
+            &store,
+        )
+        .unwrap();
+        assert_eq!(
+            moved.as_deref(),
+            Some(candidate.canonicalize().unwrap().as_path())
+        );
+        assert!(store.is_plan_used(id).unwrap());
+
+        let approval = format!("TRASH {id}\n");
+        assert!(
+            apply_plan_with_store(
+                id,
+                &mut Cursor::new(approval.as_bytes()),
+                &mut Vec::new(),
+                |_| panic!("a used plan must not reach Trash"),
+                &store
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("already been used")
+        );
+    }
+
+    #[test]
+    fn revoking_action_root_invalidates_existing_plans() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        let candidate = root.join("Library/Caches/example");
+        fs::create_dir_all(&candidate).unwrap();
+        fs::write(candidate.join("cache.db"), b"cache data").unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+        allow_root_with_store(&root, &mut Cursor::new(b"ALLOW\n"), &mut Vec::new(), &store)
+            .unwrap();
+        let mut output = Vec::new();
+        create_plan_with_store(
+            &root,
+            Path::new("Library/Caches/example"),
+            &mut output,
+            &store,
+        )
+        .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        let id = output.lines().next().unwrap().split(": ").nth(1).unwrap();
+        revoke_root_with_store(
+            &root,
+            &mut Cursor::new(b"REVOKE\n"),
+            &mut Vec::new(),
+            &store,
+        )
+        .unwrap();
+
+        let approval = format!("TRASH {id}\n");
+        let mut moved = false;
+        let error = apply_plan_with_store(
+            id,
+            &mut Cursor::new(approval.as_bytes()),
+            &mut Vec::new(),
+            |_| {
+                moved = true;
+                Ok(())
+            },
+            &store,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("policy changed"));
+        assert!(!moved);
+    }
+
+    #[test]
+    fn revokes_an_action_root_after_its_directory_is_removed() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        fs::create_dir(&root).unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+        allow_root_with_store(&root, &mut Cursor::new(b"ALLOW\n"), &mut Vec::new(), &store)
+            .unwrap();
+        fs::remove_dir(&root).unwrap();
+
+        revoke_root_with_store(
+            &root,
+            &mut Cursor::new(b"REVOKE\n"),
+            &mut Vec::new(),
+            &store,
+        )
+        .unwrap();
+
+        let policy = store.load_policy().unwrap();
+        assert!(policy.allowed_roots.is_empty());
+        assert_eq!(policy.revision, 2);
+    }
+
+    #[test]
+    fn revokes_an_action_root_replaced_by_a_symlink() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        let target = parent.path().join("replacement");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&target).unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+        allow_root_with_store(&root, &mut Cursor::new(b"ALLOW\n"), &mut Vec::new(), &store)
+            .unwrap();
+        fs::remove_dir(&root).unwrap();
+        symlink(&target, &root).unwrap();
+
+        revoke_root_with_store(
+            &root,
+            &mut Cursor::new(b"REVOKE\n"),
+            &mut Vec::new(),
+            &store,
+        )
+        .unwrap();
+
+        assert!(store.load_policy().unwrap().allowed_roots.is_empty());
+    }
+
     struct ChangeOnRead {
-        input: Cursor<&'static [u8]>,
+        input: Cursor<Vec<u8>>,
         file: PathBuf,
         changed: bool,
     }

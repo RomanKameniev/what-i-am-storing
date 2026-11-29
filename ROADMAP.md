@@ -1,10 +1,10 @@
 # Creation roadmap
 
-**Status:** the initial read-only scan/report flow implements live inventory and ranking from
-milestones 1 and 2. A first interactive CLI cleanup slice previews one
-eligible regenerable folder, requests local approval, and moves it to Trash.
-Saved action plans, durable policy, restore tracking, dashboard controls,
-retention, pagination, and broader platform feasibility work remain open.
+**Status:** the read-only scan/report flow implements live inventory and ranking from
+milestones 1 and 2. CLI cleanup now has persistent bounded action-root policy,
+private 15-minute plans, plan-bound approval, and Trash-first application.
+Restore tracking, dashboard controls, retention, pagination, and broader
+platform feasibility work remain open.
 Compact terminal tables and a self-contained read-only HTML dashboard are
 available, as is a local MCP scan tool. Cloud transfer is not implemented.
 Local cloud-root discovery is available; account quota is deliberately unknown
@@ -12,10 +12,10 @@ pending an authenticated integration.
 
 ## Delivery strategy
 
-Keep scanning and reports read-only. The first reversible CLI cleanup slice is
+Keep scanning and reports read-only. The current reversible CLI cleanup is
 limited to explicitly selected, recognized regenerable folders; do not broaden
-mutation until the persistent policy and race-resistant action boundary are
-demonstrated. MCP and dashboards are adapters over that same core. Investigate
+mutation until the race-resistant action boundary is demonstrated. MCP and
+dashboards are adapters over that same core. Investigate
 cloud behavior early, but ship offloading only after a provider's safety
 requirements are demonstrated.
 
@@ -156,21 +156,23 @@ No cleanup permissions are needed.
 
 **Depends on:** 2 and successful native-action feasibility in 0.
 
-**Initial slice available:** `cleanup ROOT --item RELATIVE_PATH` previews one
-recognized tier-1 cache/build-artifact folder, requires an interactive `TRASH`
-approval, rechecks observed metadata, and moves that folder to the OS Trash.
-Scanning, reports, and MCP remain read-only. This does not yet satisfy the
-milestone's persistent policy, immutable plan, race-resistant execution,
-journal, or restore acceptance criteria. The native Trash API is path-based,
-so a concurrent replacement race remains between final revalidation and the
-OS handoff; this is a known limitation, not the final release safety boundary.
+**Available CLI workflow:** `cleanup allow-root`, `cleanup plan`, and
+`cleanup apply` persist an explicit bounded allowlist, create a private
+15-minute plan for one recognized tier-1 cache/build-artifact folder, require
+interactive plan-bound approval, recheck observed metadata, and move that
+folder to the OS Trash. `cleanup revoke-root` invalidates outstanding plans;
+`cleanup list-roots` inspects policy. Scanning, reports, and MCP remain
+read-only. Journaling and restore are not implemented. The native Trash API
+is path-based, so a concurrent replacement race remains between final
+revalidation and the OS handoff; this is a known limitation, not the final
+release safety boundary.
 
 Work:
 
-- Persist separate action allowlists and protected-path rules, with deny rules
-  taking precedence. Scanning a location never grants mutation authority.
-- Create immutable, expiring plans for exact item identities. Capture metadata,
-  policy revision, destination, per-item risks, and selection totals.
+- Done: persist bounded action allowlists separately from scan permissions.
+  Scanning a location never grants mutation authority.
+- Done: create private, immutable, 15-minute plans for exact item identities;
+  bind them to a policy revision and capture observed metadata and totals.
 - Replace the initial path-based recheck/action boundary with execution that
   closes check-then-act path races using appropriate native/descriptor-based
   operations; reject actions whose safety cannot be established.
