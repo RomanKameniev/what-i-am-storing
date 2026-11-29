@@ -291,7 +291,7 @@ fn handle(
     if !authenticated(request, token) {
         return Err(ApiError::new(
             403,
-            "open the dashboard URL printed by this CLI session",
+            "session token missing or outdated: copy the complete Dashboard URL (including everything after #) printed by the running CLI",
         ));
     }
     if method == Method::Post

@@ -20,6 +20,7 @@ const api = async (path, body) => {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await response.json();
+  if (response.status === 403) sessionStorage.removeItem("dashboard-token");
   if (!response.ok) throw new Error(data.error || `Command failed (${response.status}).`);
   return data;
 };
