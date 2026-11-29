@@ -4,9 +4,10 @@
 
 **Find what is filling your Mac, and what to clean first.**
 
-A local-first, read-only Rust CLI that ranks folders and files by
-cleanup priority and puts `node_modules`, Docker, build output and caches on top,
-with the exact command to clean each one.
+A local-first Rust CLI that scans read-only, ranks folders and files by
+cleanup priority, and puts `node_modules`, Docker, build output and caches on
+top. A separate interactive command can move supported regenerable folders to
+Trash after preview and approval.
 
 [![CI](https://github.com/RomanKameniev/what-i-am-storing/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanKameniev/what-i-am-storing/actions/workflows/ci.yml)
 ![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)
@@ -29,7 +30,7 @@ with the exact command to clean each one.
 | 🌐 **Offline HTML dashboard** | One self-contained page with search, sorting and expandable details. No server, no network. |
 | 📈 **Progress history** | `--save` keeps every report plus a small log, so you can see how much space you freed. |
 | ☁️ **Cloud discovery** | Finds local iCloud, Google Drive, Dropbox, OneDrive, Box and pCloud folders. |
-| 🔒 **Read-only** | Never moves, deletes or uploads anything, and never opens file contents. |
+| 🔒 **Read-only scans** | Scanning and reports never move, delete or upload anything, and never open file contents. Cleanup is a separate, explicitly approved command. |
 | 🤖 **Agent-friendly** | Versioned JSON and a [local, read-only MCP server](SETUP.md#connect-a-local-mcp-client). |
 
 ## Quick start
@@ -100,6 +101,7 @@ allocated bytes × (1 + age in days, capped at 365).
 | `scan <folder>` | Inventory and ranking. Add `--folder-depth N`, `--limit N`, `--sort priority\|size\|age`, `--exclude PATH`, `--details` |
 | `scan … --output html\|json` | Offline HTML dashboard, or JSON for scripts and agents |
 | `scan … --save` | Also save an HTML report into `./reports/` and update `history.jsonl` and `index.html` |
+| `cleanup <root> --item <relative-path>` | Preview one eligible cache/build folder and move it to Trash after interactive approval |
 | `history` | Saved scans and how much space changed (`--output text\|json\|html`) |
 | `cloud scan` | Local cloud-drive folders. Cloud quota is reported as unknown |
 | `mcp serve --stdio --root <absolute-folder>` | Let an MCP client scan one configured folder without saving or changing files |
@@ -115,7 +117,8 @@ Exit codes: `0` complete, `1` partial (some paths unreadable), `2` error,
 | Saved reports and progress history | ✅ Available |
 | Cloud drive discovery | ✅ Available (no quota or transfers) |
 | Read-only MCP server for agents | ✅ Available |
-| Safe cleanup buttons (preview, approval, Trash first) | 🛠️ Planned |
+| Interactive CLI cleanup preview, approval and Trash-first | ✅ Initial slice |
+| Safe cleanup buttons in the dashboard | 🛠️ Planned |
 | Cloud offloading for one verified provider | 🛠️ Planned |
 | Interactive terminal dashboard | 🛠️ Planned |
 

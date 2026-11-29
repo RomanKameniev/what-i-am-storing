@@ -203,6 +203,41 @@ warning and exit code 1, never silently dropped.
 The folder is created with mode `0700` and files with `0600` because reports
 and the log contain private paths. Delete the folder to purge history.
 
+## Preview and move a cleanup candidate to Trash
+
+Cleanup is a separate interactive operation; scanning, saved reports, and MCP
+remain read-only. Select one supported regenerable folder using a
+root-relative path:
+
+```sh
+what-i-am-storing cleanup "$HOME" --item "Library/Caches/example"
+```
+
+The command prints the exact folder, observed file count, logical bytes, and
+allocated-byte estimate. It then asks you to type `TRASH`. It refuses to run
+without an interactive terminal, and any other input cancels without changing
+files. After approval it rechecks the root, folder, and observed subtree
+metadata; if they changed, it refuses the action. The selected folder is moved
+to the operating system Trash, which may not free space until Trash is emptied.
+The tool never empties Trash or permanently removes files.
+
+The action root is an invocation-scoped boundary, not a persistent policy
+allowlist. Only recognized tier-1 cache/build-artifact folders are eligible.
+System, backup, credential, synced, container, developer-managed, and app-state
+locations are not eligible. Symlinks, cross-volume entries, hard-linked files,
+special files, nested Git metadata, and unreadable/incomplete trees are refused.
+Use the owning tool for candidates such as Docker data or developer-managed
+simulators; those do not become eligible because they rank highly.
+
+This is the first cleanup increment: plans are not persisted, and there is no
+action journal or in-app restore flow. Restore a trashed item through Finder
+where supported. The offline HTML report still cannot execute cleanup actions;
+dashboard buttons, durable allowlists, and stronger race-resistant action
+handling remain planned. The OS Trash API accepts paths, so the final recheck
+cannot eliminate a concurrent replacement race between recheck and handoff.
+Treat the preview as a point-in-time review and do not run cleanup on folders
+being changed by another process.
+
 ## Discover local cloud-drive roots
 
 ```sh

@@ -1,3 +1,4 @@
+mod cleanup;
 mod cloud;
 mod format;
 mod history;
@@ -43,6 +44,14 @@ enum Command {
         /// Folder for saved reports, history.jsonl and index.html.
         #[arg(long, default_value = "reports")]
         reports_dir: PathBuf,
+    },
+    /// Preview one regenerable folder and move it to Trash after local approval.
+    Cleanup {
+        /// Explicit action scope; the selected item must be below this folder.
+        root: PathBuf,
+        /// Exact root-relative cleanup candidate directory.
+        #[arg(long, required = true, value_name = "RELATIVE_PATH")]
+        item: PathBuf,
     },
     /// Show saved scans and how much space changed between them.
     History {
@@ -160,6 +169,17 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
                 );
             }
             scan.scan_status
+        }
+        Command::Cleanup { root, item } => {
+            if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "cleanup requires an interactive terminal for local approval",
+                )
+                .into());
+            }
+            cleanup::run(&root, &item, &mut io::stdin().lock(), &mut stdout)?;
+            ScanStatus::Complete
         }
         Command::History {
             reports_dir,

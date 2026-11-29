@@ -24,7 +24,7 @@ does not decide what is safe to delete.
 | Inventory | Available | Scan one explicitly selected folder and list names, full paths, logical size, locally allocated size, timestamps, and scan errors. |
 | Ranked recommendations | Available for review | Rank files and folder subtrees by space and age; show counts, reasons, path-based cleanup warnings, and unverified byte estimates. Action eligibility is not assessed. |
 | Dashboard | Offline HTML available | Summary stats, searchable/sortable exported tables, and expandable paths/warnings. Interactive terminal navigation and action controls remain planned. |
-| Safe cleanup | Planned | Preview and locally approve eligible items before moving them to Trash. Permanent removal requires a separate preview and confirmation. |
+| Safe cleanup | Initial CLI slice | Preview and locally approve one eligible regenerable folder before moving it to Trash. Persistent plans, policy allowlists, journal/restore, and dashboard actions remain planned. |
 | Cloud assistance | Discovery available | Detect likely local sync roots. Account verification, cloud quota, and offloading/transfers remain planned. |
 | Agent integration | Read-only scan available | Local stdio MCP server with a structured, row-limited report. Non-MCP agents can read the CLI's JSON output. |
 
@@ -53,7 +53,20 @@ free space yet.
 
 ## Safety boundaries for future actions
 
-- Scans and reports are read-only by default. No automatic cleanup or upload.
+- Scans and reports are read-only by default. Cleanup requires a separate
+interactive CLI command and local approval; no automatic cleanup or upload.
+- The initial cleanup command requires an explicit action root and exact
+  root-relative candidate. That scope is per invocation, not a durable
+  allowlist. It accepts only recognized cache/build-artifact folders.
+- It refuses known protected categories, cloud paths, symlinks, cross-volume
+  entries, hard-linked files, special files, and incomplete subtrees. It
+  snapshots observed metadata for preview and rechecks it after approval.
+- The native Trash API accepts a path, leaving a narrow replacement race
+  between final metadata recheck and OS handoff. This initial action slice is
+  not the final race-resistant boundary required for the cleanup release.
+- The initial action uses the operating-system Trash. It never empties Trash or
+  permanently removes data. Restore is through Finder where supported; no
+  action journal or in-app restore is available yet.
 - Explicit scan roots and separate action allowlists; permission to scan is not
   permission to change data. No default whole-home or whole-volume cleanup.
 - System locations, application/library data, backup stores, and tool state are
@@ -139,11 +152,14 @@ file contents, with retention and purge controls.
 ### Future CLI workflows
 
 ```sh
+# Initial interactive cleanup operation
+what-i-am-storing cleanup "$HOME" --item "Library/Caches/example"
+
 # Saved reports by stable ID (the reports/ folder and `history` exist today)
 what-i-am-storing report --scan "$SCAN_ID" --sort priority --limit 50
 what-i-am-storing dashboard --scan "$SCAN_ID"
 
-# Exact selection; policy and local approval still apply
+# Future durable plans; the current CLI action is a one-shot preview/approval
 what-i-am-storing cleanup plan --scan "$SCAN_ID" --item "$ITEM_ID"
 what-i-am-storing cleanup apply --plan "$PLAN_ID"
 

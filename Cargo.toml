@@ -12,6 +12,7 @@ ctrlc = "3.5"
 rmcp = { version = "3.12", default-features = false, features = ["macros", "server", "transport-io"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
+trash = "5.4"
 tokio = { version = "1", features = ["rt", "sync"] }
 unicode-width = "0.2"
 

@@ -1,19 +1,23 @@
 # Creation roadmap
 
-**Status:** the initial read-only CLI implements live inventory and ranking
-from milestones 1 and 2. Saved reports, retention, pagination, and broader
-platform feasibility work remain open. Compact terminal tables and a
-self-contained read-only HTML dashboard are available, as is a local MCP scan
-tool. No mutation, live dashboard, or cloud transfer features are implemented.
+**Status:** the initial read-only scan/report flow implements live inventory and ranking from
+milestones 1 and 2. A first interactive CLI cleanup slice previews one
+eligible regenerable folder, requests local approval, and moves it to Trash.
+Saved action plans, durable policy, restore tracking, dashboard controls,
+retention, pagination, and broader platform feasibility work remain open.
+Compact terminal tables and a self-contained read-only HTML dashboard are
+available, as is a local MCP scan tool. Cloud transfer is not implemented.
 Local cloud-root discovery is available; account quota is deliberately unknown
 pending an authenticated integration.
 
 ## Delivery strategy
 
-Build a useful read-only Rust CLI before adding any mutations. Add reversible
-cleanup only after the policy boundary is tested. MCP and a terminal dashboard
-are adapters over that same core. Investigate cloud behavior early, but ship
-offloading only after a provider's safety requirements are demonstrated.
+Keep scanning and reports read-only. The first reversible CLI cleanup slice is
+limited to explicitly selected, recognized regenerable folders; do not broaden
+mutation until the persistent policy and race-resistant action boundary are
+demonstrated. MCP and dashboards are adapters over that same core. Investigate
+cloud behavior early, but ship offloading only after a provider's safety
+requirements are demonstrated.
 
 The first analysis MVP is milestones 0-2. The usable local-cleanup release adds
 3-5. The full requested scope includes milestone 6 for one verified provider.
@@ -152,16 +156,26 @@ No cleanup permissions are needed.
 
 **Depends on:** 2 and successful native-action feasibility in 0.
 
+**Initial slice available:** `cleanup ROOT --item RELATIVE_PATH` previews one
+recognized tier-1 cache/build-artifact folder, requires an interactive `TRASH`
+approval, rechecks observed metadata, and moves that folder to the OS Trash.
+Scanning, reports, and MCP remain read-only. This does not yet satisfy the
+milestone's persistent policy, immutable plan, race-resistant execution,
+journal, or restore acceptance criteria. The native Trash API is path-based,
+so a concurrent replacement race remains between final revalidation and the
+OS handoff; this is a known limitation, not the final release safety boundary.
+
 Work:
 
 - Persist separate action allowlists and protected-path rules, with deny rules
   taking precedence. Scanning a location never grants mutation authority.
 - Create immutable, expiring plans for exact item identities. Capture metadata,
   policy revision, destination, per-item risks, and selection totals.
-- Require trusted local approval bound to that plan; revalidate policy,
-  containment, identity, and metadata at execution time. Avoid check-then-act
-  path races with appropriate native/descriptor-based operations; reject actions
-  whose safety cannot be established.
+- Replace the initial path-based recheck/action boundary with execution that
+  closes check-then-act path races using appropriate native/descriptor-based
+  operations; reject actions whose safety cannot be established.
+- Require trusted local approval bound to a plan; revalidate policy,
+  containment, identity, and metadata at execution time.
 - Move supported items to native Trash, journal outcomes, and support restoring
   tracked items without overwriting existing files.
 - Offer separately confirmed permanent removal only for exact tracked items
