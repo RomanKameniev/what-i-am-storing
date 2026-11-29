@@ -47,6 +47,19 @@ open reports/index.html                               # progress dashboard
 
 Need Rust, Xcode tools or Full Disk Access? See the **[setup guide](SETUP.md)**.
 
+### Interactive local dashboard
+
+```sh
+what-i-am-storing serve "$HOME" --folder-depth 2 --limit 100 --enable-cleanup
+```
+
+Open the localhost URL printed by the command. Re-scan saves a new offline
+report with progress; approve a bounded cleanup root, select exact cache/build
+folders, preview, then type the displayed confirmation to move them to Trash.
+Omit `--enable-cleanup` for read-only re-scans. Stop the service with Ctrl-C.
+Cleanup is experimental: the native Trash handoff still has a narrow
+path-replacement race. Saved HTML files cannot run commands.
+
 ## What you get
 
 ```text
@@ -101,6 +114,7 @@ allocated bytes × (1 + age in days, capped at 365).
 | `scan <folder>` | Inventory and ranking. Add `--folder-depth N`, `--limit N`, `--sort priority\|size\|age`, `--exclude PATH`, `--details` |
 | `scan … --output html\|json` | Offline HTML dashboard, or JSON for scripts and agents |
 | `scan … --save` | Also save an HTML report into `./reports/` and update `history.jsonl` and `index.html` |
+| `serve <folder> [--enable-cleanup]` | Localhost dashboard with re-scan/save; opt in to exact-folder previews and approved Trash plans |
 | `cleanup <root> --item <relative-path>` | Preview one eligible cache/build folder and move it to Trash after interactive approval |
 | `history` | Saved scans and how much space changed (`--output text\|json\|html`) |
 | `cloud scan` | Local cloud-drive folders. Cloud quota is reported as unknown |
@@ -118,7 +132,7 @@ Exit codes: `0` complete, `1` partial (some paths unreadable), `2` error,
 | Cloud drive discovery | ✅ Available (no quota or transfers) |
 | Read-only MCP server for agents | ✅ Available |
 | Interactive CLI cleanup allowlist, expiring plans, approval and Trash-first | ✅ Available |
-| Safe cleanup buttons in the dashboard | 🛠️ Planned |
+| Localhost re-scan and approved cache/build cleanup controls | ⚠️ Experimental; native Trash race remains |
 | Cloud offloading for one verified provider | 🛠️ Planned |
 | Interactive terminal dashboard | 🛠️ Planned |
 

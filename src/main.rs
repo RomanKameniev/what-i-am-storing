@@ -1,5 +1,6 @@
 mod cleanup;
 mod cloud;
+mod dashboard;
 mod format;
 mod history;
 mod mcp;
@@ -29,6 +30,21 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Serve an interactive dashboard on 127.0.0.1; saved HTML stays read-only.
+    Serve {
+        /// Fixed scan root for this dashboard session.
+        root: PathBuf,
+        #[command(flatten)]
+        options: ScanOptions,
+        #[arg(long, default_value = "reports")]
+        reports_dir: PathBuf,
+        /// Local TCP port; 0 picks an available port.
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Enable experimental, allowlisted Trash plans with explicit UI approval.
+        #[arg(long)]
+        enable_cleanup: bool,
+    },
     /// Scan one folder and report disk usage without opening file contents.
     Scan {
         /// Directory to scan on the local filesystem.
@@ -147,6 +163,26 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
 
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     let status = match cli.command {
+        Command::Serve {
+            root,
+            options,
+            reports_dir,
+            port,
+            enable_cleanup,
+        } => {
+            dashboard::serve(
+                dashboard::Options {
+                    root,
+                    scan: options,
+                    reports_dir,
+                    port,
+                    enable_cleanup,
+                },
+                cancelled,
+                &mut stdout,
+            )?;
+            ScanStatus::Complete
+        }
         Command::Scan {
             root,
             options,

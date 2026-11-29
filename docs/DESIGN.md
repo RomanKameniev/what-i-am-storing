@@ -23,13 +23,13 @@ does not decide what is safe to delete.
 | --- | --- | --- |
 | Inventory | Available | Scan one explicitly selected folder and list names, full paths, logical size, locally allocated size, timestamps, and scan errors. |
 | Ranked recommendations | Available for review | Rank files and folder subtrees by space and age; show counts, reasons, path-based cleanup warnings, and unverified byte estimates. Action eligibility is not assessed. |
-| Dashboard | Offline HTML available | Summary stats, searchable/sortable exported tables, and expandable paths/warnings. Interactive terminal navigation and action controls remain planned. |
-| Safe cleanup | CLI policy, plan/apply, and outcome journal available | Persistently allow bounded action roots, create private 15-minute plans, approve a specific plan, and journal cancellation and reported outcomes when moving one eligible regenerable folder to Trash. Restore, dashboard actions, and race-resistant native execution remain planned. |
+| Dashboard | Offline HTML and experimental localhost UI available | Summary stats, searchable/sortable exported tables, and expandable paths/warnings. Localhost adds re-scan/save, exact-folder selection and opt-in preview/approval controls. Terminal navigation remains planned. |
+| Safe cleanup | CLI policy, plan/apply, journal and experimental localhost adapter available | Persistently allow bounded action roots, create private 15-minute plans, approve exact regenerable folders, and journal cancellation and reported Trash outcomes. Restore and race-resistant native execution remain planned. |
 | Cloud assistance | Discovery available | Detect likely local sync roots. Account verification, cloud quota, and offloading/transfers remain planned. |
 | Agent integration | Read-only scan available | Local stdio MCP server with a structured, row-limited report. Non-MCP agents can read the CLI's JSON output. |
 
 macOS is the proposed first supported platform because it is the repository's
-original target. A live graphical/web dashboard, other operating systems,
+original target. The localhost web adapter is experimental; other operating systems,
 duplicate content detection, automatic scheduling, and additional cloud
 providers are later work, not requirements for the first release.
 
@@ -53,8 +53,9 @@ free space yet.
 
 ## Safety boundaries for future actions
 
-- Scans and reports are read-only by default. Cleanup requires a separate
-interactive CLI command and local approval; no automatic cleanup or upload.
+- Scans and saved reports are read-only by default. Cleanup requires local
+  approval through the interactive CLI or an explicitly enabled localhost
+  dashboard; no automatic cleanup or upload.
 - Cleanup requires an explicit persistent action-root allowlist and exact
   root-relative candidate. Plans are private, immutable, expire after 15
   minutes, and bind approval to a policy revision and observed subtree.
@@ -66,6 +67,8 @@ interactive CLI command and local approval; no automatic cleanup or upload.
 - The native Trash API accepts a path, leaving a narrow replacement race
   between final metadata recheck and OS handoff. The current CLI actions are
   not the final race-resistant boundary required for the cleanup release.
+  Dashboard cleanup is experimental and requires `serve --enable-cleanup`;
+  it does not broaden eligible data beyond the existing cache/build policy.
 - The initial action uses the operating-system Trash. It never empties Trash or
   permanently removes data. A private action journal records plan starts,
   cancellation, and reported Trash outcomes. Restore is through Finder where
@@ -138,6 +141,7 @@ src/scan.rs            traversal, totals, folders/files, cleanup candidates (sch
 src/ranking.rs         categories, cleanup tiers, candidate detection, score
 src/cloud.rs           local cloud-drive root discovery
 src/history.rs         reports folder, history.jsonl log, atomic index refresh
+src/dashboard.rs       authenticated loopback dashboard, scan/plan/approval adapters
 src/format.rs          shared size/age/path/change formatting
 src/text.rs            terminal tables
 src/web/mod.rs         shared HTML helpers and escaping

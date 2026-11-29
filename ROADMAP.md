@@ -3,8 +3,10 @@
 **Status:** the read-only scan/report flow implements live inventory and ranking from
 milestones 1 and 2. CLI cleanup now has persistent bounded action-root policy,
 private 15-minute plans, plan-bound approval, Trash-first application, and a
-private action journal.
-Restore tracking, dashboard controls, retention, pagination, and broader
+private action journal. An experimental localhost dashboard now supports
+re-scan/save, bounded-root approval, exact cache/build folder selections,
+batch previews, explicit Trash confirmation and per-item outcomes.
+Restore tracking, race-resistant dashboard cleanup, retention, pagination, and broader
 platform feasibility work remain open.
 Compact terminal tables and a self-contained read-only HTML dashboard are
 available, as is a local MCP scan tool. Cloud transfer is not implemented.
@@ -248,6 +250,14 @@ The offline HTML UI includes summary cards, searchable/sortable exported rows,
 expandable paths/warnings, explicit errors/unknown values, and responsive
 scrollable tables. It is not a live scanner, persisted-report browser, or
 cleanup interface. Search and sorting cannot access rows omitted from export.
+
+Separately, `serve` now provides an interactive localhost dashboard with
+re-scan/save and opt-in (`--enable-cleanup`) cache/build cleanup controls.
+It shares CLI policy, immutable plans, metadata checks and journaling; it
+rejects stale/overlapping selections and requires exact batch approval.
+This experimental adapter does not satisfy the race-resistant action release
+gate. Restore, permanent removal, in-UI scan cancellation, pagination and the
+terminal dashboard remain unimplemented.
 
 Work:
 

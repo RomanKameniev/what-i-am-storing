@@ -1,5 +1,7 @@
 mod state;
 
+pub(crate) use state::random_id;
+
 use crate::ranking::{CleanupTier, cleanup_advice, cleanup_candidate};
 use crate::scan;
 use serde::{Deserialize, Serialize};
@@ -108,6 +110,15 @@ fn allow_root_with_store(
         return Ok(());
     }
 
+    persist_allowed_root(&root, &metadata, output, store)
+}
+
+fn persist_allowed_root(
+    root: &Path,
+    metadata: &Metadata,
+    output: &mut impl Write,
+    store: &state::StateStore,
+) -> io::Result<()> {
     let _lock = store.lock_policy()?;
     let mut policy = store.load_policy()?;
     let root_identity = state::AllowedRoot {
@@ -303,6 +314,40 @@ fn create_plan_with_store(
     output: &mut impl Write,
     store: &state::StateStore,
 ) -> io::Result<()> {
+    let plan = build_plan_with_store(root, relative_item, store)?;
+    writeln!(output, "Cleanup plan created: {}", plan.id)?;
+    writeln!(
+        output,
+        "Expires: {}",
+        crate::history::format_utc(plan.expires_at)
+    )?;
+    writeln!(output, "Item: {}", display_path(&report_path(&plan.path)?))?;
+    writeln!(
+        output,
+        "Contents: {} files; {} logical bytes; {} allocated bytes (estimate)",
+        plan.file_count, plan.logical_bytes, plan.allocated_bytes
+    )?;
+    writeln!(
+        output,
+        "No files were changed. Apply this exact plan in an interactive terminal."
+    )?;
+    Ok(())
+}
+
+pub(crate) struct PlanInfo {
+    pub id: String,
+    pub path: scan::ReportPath,
+    pub file_count: usize,
+    pub logical_bytes: u128,
+    pub allocated_bytes: u128,
+    pub expires_at: u64,
+}
+
+fn build_plan_with_store(
+    root: &Path,
+    relative_item: &Path,
+    store: &state::StateStore,
+) -> io::Result<PlanInfo> {
     let (resolved_root, root_metadata) = resolve_action_root(root)?;
     let initial_policy = store.load_policy()?;
     verify_allowed_root(&initial_policy, &resolved_root, &root_metadata)?;
@@ -330,23 +375,14 @@ fn create_plan_with_store(
     );
     let bytes = serde_json::to_vec_pretty(&plan)?;
     store.create_plan(&plan.id, &bytes)?;
-    writeln!(output, "Cleanup plan created: {}", plan.id)?;
-    writeln!(
-        output,
-        "Expires: {}",
-        crate::history::format_utc(expires_at)
-    )?;
-    writeln!(output, "Item: {}", display_path(&preview.target))?;
-    writeln!(
-        output,
-        "Contents: {} files; {} logical bytes; {} allocated bytes (estimate)",
-        preview.file_count, preview.logical_bytes, preview.allocated_bytes
-    )?;
-    writeln!(
-        output,
-        "No files were changed. Apply this exact plan in an interactive terminal."
-    )?;
-    Ok(())
+    Ok(PlanInfo {
+        id: plan.id,
+        path: preview.target.as_path().into(),
+        file_count: preview.file_count,
+        logical_bytes: preview.logical_bytes,
+        allocated_bytes: preview.allocated_bytes,
+        expires_at,
+    })
 }
 
 fn apply_plan(
@@ -363,6 +399,22 @@ fn apply_plan_with_store(
     id: &str,
     input: &mut impl BufRead,
     output: &mut impl Write,
+    move_to_trash: impl FnOnce(&Path) -> io::Result<()>,
+    store: &state::StateStore,
+) -> io::Result<()> {
+    apply_checked_with_store(
+        id,
+        output,
+        |output, expected| request_confirmation(input, output, expected),
+        move_to_trash,
+        store,
+    )
+}
+
+fn apply_checked_with_store<W: Write>(
+    id: &str,
+    output: &mut W,
+    confirm: impl FnOnce(&mut W, &str) -> io::Result<bool>,
     move_to_trash: impl FnOnce(&Path) -> io::Result<()>,
     store: &state::StateStore,
 ) -> io::Result<()> {
@@ -390,7 +442,7 @@ fn apply_plan_with_store(
     verify_plan_policy(&plan, &policy, &preview)?;
     write_preview(output, &plan, &preview)?;
     let expected = format!("TRASH {id}");
-    if !request_confirmation(input, output, &expected)? {
+    if !confirm(output, &expected)? {
         append_action_event(store, id, &preview, "cancelled", None).map_err(|error| {
             io::Error::other(format!(
                 "cleanup was cancelled but the cancellation could not be recorded in the action journal: {error}"
@@ -450,6 +502,58 @@ fn apply_plan_with_store(
         "Moved to Trash. Space may remain occupied until you empty Trash."
     )?;
     Ok(())
+}
+
+pub(crate) fn dashboard_allow_root(root: &Path, confirmation: &str) -> io::Result<()> {
+    if confirmation != "ALLOW" {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "type ALLOW to approve this exact cleanup root",
+        ));
+    }
+    let (root, metadata) = resolve_action_root(root)?;
+    persist_allowed_root(
+        &root,
+        &metadata,
+        &mut Vec::new(),
+        &state::StateStore::from_home()?,
+    )
+}
+
+pub(crate) fn dashboard_roots() -> io::Result<Vec<PathBuf>> {
+    state::StateStore::from_home()?
+        .load_policy()?
+        .allowed_roots
+        .iter()
+        .map(|root| path_from_hex(&root.path_hex))
+        .collect()
+}
+
+pub(crate) fn report_path(path: &scan::ReportPath) -> io::Result<PathBuf> {
+    path.path_bytes_hex
+        .as_ref()
+        .map_or_else(|| Ok(PathBuf::from(&path.path)), |hex| path_from_hex(hex))
+}
+
+pub(crate) fn dashboard_plan(root: &Path, item: &Path) -> io::Result<PlanInfo> {
+    build_plan_with_store(root, item, &state::StateStore::from_home()?)
+}
+
+pub(crate) fn dashboard_apply(id: &str) -> io::Result<()> {
+    apply_checked_with_store(
+        id,
+        &mut Vec::new(),
+        |_, _| Ok(true),
+        trash_item,
+        &state::StateStore::from_home()?,
+    )
+}
+
+pub(crate) fn dashboard_cancel(id: &str) -> io::Result<()> {
+    let store = state::StateStore::from_home()?;
+    let plan: StoredPlan = serde_json::from_slice(&store.read_plan(id)?)?;
+    plan.validate(id, unix_seconds()?)?;
+    append_action_event(&store, id, &plan.preview()?, "cancelled", None)
 }
 
 fn append_action_event(

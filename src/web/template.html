@@ -92,51 +92,55 @@
 </main>
 <script>
   "use strict";
-  const search = document.getElementById("search");
-  const views = Array.from(document.querySelectorAll("table")).map((table) => ({
-    table,
-    body: table.tBodies[0],
-    rows: Array.from(table.tBodies[0].rows),
-    section: table.closest("section"),
-    sort: document.querySelector(`select[data-table="${table.id}"]`),
-  }));
-  const compareNumber = (a, b, key) => {
-    const first = BigInt(a.dataset[key]);
-    const second = BigInt(b.dataset[key]);
-    return first === second ? 0 : first > second ? -1 : 1;
-  };
-  const update = (view) => {
-    const query = search.value.trim().toLocaleLowerCase();
-    const key = view.sort.value;
-    const rows = [...view.rows].sort((a, b) => {
-      const initial = Number(a.dataset.order) - Number(b.dataset.order);
-      if (key === "order") return initial;
-      const result = key === "name"
-        ? a.dataset.name.localeCompare(b.dataset.name)
-        : compareNumber(a, b, key);
-      return result || initial;
-    });
-    let visible = 0;
-    for (const row of rows) {
-      row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
-      if (!row.hidden) visible += 1;
+  const initializeReport = () => {
+    const search = document.getElementById("search");
+    if (!search) return;
+    const views = Array.from(document.querySelectorAll("table")).map((table) => ({
+      table,
+      body: table.tBodies[0],
+      rows: Array.from(table.tBodies[0].rows),
+      section: table.closest("section"),
+      sort: document.querySelector(`select[data-table="${table.id}"]`),
+    }));
+    const compareNumber = (a, b, key) => {
+      const first = BigInt(a.dataset[key]);
+      const second = BigInt(b.dataset[key]);
+      return first === second ? 0 : first > second ? -1 : 1;
+    };
+    const update = (view) => {
+      const query = search.value.trim().toLocaleLowerCase();
+      const key = view.sort.value;
+      const rows = [...view.rows].sort((a, b) => {
+        const initial = Number(a.dataset.order) - Number(b.dataset.order);
+        if (key === "order") return initial;
+        const result = key === "name"
+          ? a.dataset.name.localeCompare(b.dataset.name)
+          : compareNumber(a, b, key);
+        return result || initial;
+      });
+      let visible = 0;
+      for (const row of rows) {
+        row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
+        if (!row.hidden) visible += 1;
+      }
+      view.body.replaceChildren(...rows);
+      const rowCount = view.section.querySelector(".row-count");
+      rowCount.textContent = `${visible} of ${rows.length} included rows`;
+      rowCount.hidden = !query;
+      const emptyState = view.section.querySelector(".empty-state");
+      emptyState.textContent = query ? "No rows match your search." : "No included rows to show.";
+      emptyState.hidden = visible !== 0;
+    };
+    for (const view of views) {
+      view.sort.addEventListener("change", () => update(view));
+      update(view);
     }
-    view.body.replaceChildren(...rows);
-    const rowCount = view.section.querySelector(".row-count");
-    rowCount.textContent = `${visible} of ${rows.length} included rows`;
-    rowCount.hidden = !query;
-    const emptyState = view.section.querySelector(".empty-state");
-    emptyState.textContent = query ? "No rows match your search." : "No included rows to show.";
-    emptyState.hidden = visible !== 0;
+    search.addEventListener("input", () => views.forEach(update));
+    document.querySelectorAll(".search-tools, .table-tools").forEach((element) => {
+      element.hidden = false;
+    });
   };
-  for (const view of views) {
-    view.sort.addEventListener("change", () => update(view));
-    update(view);
-  }
-  search.addEventListener("input", () => views.forEach(update));
-  document.querySelectorAll(".search-tools, .table-tools").forEach((element) => {
-    element.hidden = false;
-  });
+  initializeReport();
 </script>
 </body>
 </html>

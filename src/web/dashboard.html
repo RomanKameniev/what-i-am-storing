@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What I am storing - interactive dashboard</title>
+  <link rel="stylesheet" href="/report.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/report.js" defer></script>
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">WHAT I AM STORING / LOCAL DASHBOARD</p>
+    <h1>Scan, select, preview</h1>
+    <p id="root" class="root"></p>
+    <p>Commands run locally through the Rust core. Saved HTML reports remain offline and read-only.</p>
+  </header>
+  <aside class="notice"><strong>Review, don't delete blindly.</strong> Age is a filesystem hint, not a last-used date. Old bytes are not guaranteed cleanup savings. Only the separate preview-and-approval controls can move folders to Trash.</aside>
+  <section class="scan-notes" aria-label="Dashboard actions">
+    <button id="rescan" type="button">Re-scan and save report</button>
+    <p id="status" role="status" aria-live="polite">Connecting to the local CLI session...</p>
+    <p id="error" class="caution" role="alert" hidden></p>
+  </section>
+  <section id="cleanup-controls" class="cleanup" aria-labelledby="selection-title" hidden>
+    <h2 id="selection-title">Select exact cleanup folders</h2>
+    <p class="muted">Only recognized cache/build folders inside approved roots are supported. Quit the owning apps first. No arbitrary shell commands, permanent deletion or emptying Trash.</p>
+    <p class="caution">Experimental: the native Trash API has a narrow path-replacement race. Do not clean folders another process is changing.</p>
+    <details>
+      <summary>Approve a bounded cleanup root</summary>
+      <p>A scan is not permission to clean. Approve an exact parent folder here, such as your project's folder or Library/Caches. Whole-home, whole-volume and protected roots are refused.</p>
+      <form id="allow-root-form">
+        <label for="action-root">Absolute cleanup root inside this scan</label>
+        <input id="action-root" name="path" type="text" required autocomplete="off" placeholder="/absolute/path/to/project">
+        <label for="allow-confirmation">Type ALLOW to approve this exact root</label>
+        <input id="allow-confirmation" name="confirmation" type="text" required autocomplete="off">
+        <button type="submit">Approve root</button>
+      </form>
+    </details>
+    <h3>Approved roots</h3>
+    <ul id="allowed-roots"></ul>
+    <p id="selection-count" role="status">No folders selected.</p>
+    <div id="candidates"></div>
+    <button id="preview" type="button" disabled>Preview selected folders</button>
+    <section id="preview-panel" class="scan-notes" aria-labelledby="preview-title" hidden>
+      <h3 id="preview-title" tabindex="-1">Review the exact Trash plan</h3>
+      <p>Only the folders below will be moved to the operating-system Trash. Plans expire after 15 minutes; changed contents are refused. Trash may still occupy disk space.</p>
+      <ul id="preview-items"></ul>
+      <form id="apply-form">
+        <label for="trash-confirmation">Type <code id="expected-confirmation"></code> to approve all these exact folders</label>
+        <input id="trash-confirmation" name="confirmation" type="text" required autocomplete="off" spellcheck="false">
+        <button id="apply" type="submit">Move previewed folders to Trash</button>
+        <button id="cancel-preview" type="button">Cancel preview</button>
+      </form>
+    </section>
+  </section>
+  <section id="outcome-panel" class="scan-notes" aria-labelledby="outcome-title" hidden>
+    <h2 id="outcome-title" tabindex="-1">Cleanup outcomes</h2>
+    <ul id="outcomes"></ul>
+    <p>Re-scan to update the inventory and saved progress. Moving to Trash is not confirmed space freed.</p>
+  </section>
+  <div id="report"></div>
+</main>
+</body>
+</html>

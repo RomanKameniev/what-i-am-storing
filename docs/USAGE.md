@@ -209,6 +209,56 @@ warning and exit code 1, never silently dropped.
 The folder is created with mode `0700` and files with `0600` because reports
 and the log contain private paths. Delete the folder to purge history.
 
+## Run commands from the local dashboard
+
+```sh
+./target/release/what-i-am-storing serve "$HOME" \
+  --folder-depth 2 --limit 100 --enable-cleanup
+```
+
+Open the exact `http://127.0.0.1:PORT/#SESSION_TOKEN` URL printed by the CLI.
+The port is chosen automatically (`--port N` selects one). Keep the service
+running; stop it with Ctrl-C. The URL grants access to this local session:
+do not share it. The dashboard removes the token from the browser address
+and retains it only for the browser session.
+
+1. Click **Re-scan and save report**. The root and scan flags are fixed at
+   startup; the browser cannot supply a different scan root or shell command.
+   Re-scans use the same exclusions and `--reports-dir` (default `reports`),
+   saving offline reports and updating the history dashboard.
+2. Expand **Approve a bounded cleanup root**, enter an absolute parent path
+   inside the scan root, and type `ALLOW`. This uses the same persistent
+   allowlist as the CLI. Whole-home, whole-volume and protected roots are refused.
+   Existing approved roots are listed; revoke them with `cleanup revoke-root`.
+3. Select between 1 and 20 exact recognized cache/build folders. Full paths
+   are shown. Unsupported folders and excluded/unscanned subtrees are disabled;
+   a complete scan is required. The list covers only exported candidates;
+   increase `--limit` at startup to include more.
+4. Click **Preview selected folders**. Each immutable plan shows its exact
+   path, counts, estimated bytes, destination and 15-minute expiry. Quit
+   owning apps first. No files are moved during preview.
+5. Type the displayed `TRASH BATCH_ID` confirmation and choose **Move
+   previewed folders to Trash**. Approval covers only that session's current
+   batch. The core rechecks each plan, filesystem identity, policy and subtree
+   before acting. Outcomes are shown per folder, including partial failures.
+6. Re-scan to refresh the inventory and saved progress. Moving to Trash does
+   not confirm freed volume space. The dashboard never empties Trash.
+
+Changing selections, cancelling, re-scanning or approving a root invalidates
+the current UI preview. An apply attempt consumes the UI batch even if some
+items fail; retry requires a new scan and preview. Explicit cancellation and
+reported Trash outcomes use the private CLI action journal. Outcomes remain
+available across page reloads while this service session is running.
+
+Without `--enable-cleanup`, only read-only re-scans are enabled. Cleanup
+controls are **experimental** because the native path-based Trash handoff
+still has the replacement race described below; they are not the final
+race-resistant cleanup release. Never clean folders another process is changing.
+The service binds only IPv4 loopback, authenticates private data and commands,
+requires same-origin approval for writes, rejects arbitrary command execution,
+and limits command bodies to 16 KiB. There are no remote assets or uploads.
+Offline saved HTML stays read-only and cannot connect itself to this service.
+
 ## Preview and move a cleanup candidate to Trash
 
 Cleanup is a separate interactive operation; scanning, saved reports, and MCP

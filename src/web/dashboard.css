@@ -1,0 +1,12 @@
+button { font: inherit; font-weight: 650; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 7px; color: var(--accent); background: var(--surface); cursor: pointer; margin: 12px 8px 12px 0; }
+button:disabled { opacity: .6; cursor: not-allowed; }
+form label { margin-top: 12px; }
+.candidate { display: flex; align-items: start; gap: 12px; border-top: 1px solid var(--border); padding: 14px 0; }
+.candidate input { flex: 0 0 auto; width: 20px; height: 20px; margin: 4px 0 0; }
+.candidate label { min-width: 0; flex: 1; }
+.candidate code { display: block; }
+.candidate small { min-width: 0; }
+#preview-title:focus, #outcome-title:focus { outline: 3px solid var(--accent); outline-offset: 3px; }
+#expected-confirmation { overflow-wrap: anywhere; }
+#preview-items li, #outcomes li { margin: 14px 0; overflow-wrap: anywhere; }
+#report { border-top: 1px solid var(--border); margin-top: 32px; }
