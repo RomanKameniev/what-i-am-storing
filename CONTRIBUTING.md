@@ -48,7 +48,13 @@ commands on macOS for every push and pull request.
    the [README](README.md), [CHANGELOG.md](CHANGELOG.md) (under
    *Unreleased*) and, for visible changes, [samples/](samples/README.md).
 5. **Open a pull request** that describes what changed, why, and how you
-   verified it. Include screenshots for HTML changes.
+   verified it. Include screenshots for HTML changes. Fill in the
+   [pull request template](.github/pull_request_template.md).
+
+`main` is protected: direct pushes and force pushes are blocked, and a pull
+request can merge only after the CI `check` passes, all review conversations
+are resolved, and the code owner ([@RomanKameniev](https://github.com/RomanKameniev),
+see [.github/CODEOWNERS](.github/CODEOWNERS)) approves the latest commit.
 
 ## Where things live
 
