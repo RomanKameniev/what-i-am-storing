@@ -31,27 +31,40 @@ rustc --version    # must be 1.88 or newer
 If you use Homebrew instead: `brew install rustup && rustup-init -y`.
 Already have Rust? Run `rustup update stable`.
 
-## 3. Get and build the code
+## 3. Install `what-i-am-storing`
+
+Clone the repository if you don't already have it, then run `cargo install`
+from the repository directory:
 
 ```sh
 git clone https://github.com/RomanKameniev/what-i-am-storing.git
 cd what-i-am-storing
-cargo build --locked --release
-./target/release/what-i-am-storing --help
-```
-
-`--locked` uses the exact dependency versions in `Cargo.lock`.
-
-### Optional: put it on your PATH
-
-```sh
 cargo install --locked --path .
 what-i-am-storing --help
 ```
 
-This copies the binary to `~/.cargo/bin`, which rustup adds to your PATH.
-The rest of this guide uses `what-i-am-storing`. Without installing, use
-`./target/release/what-i-am-storing` from the repository folder instead.
+`--locked` uses the dependency versions in `Cargo.lock`. By default, Cargo
+installs the binary in `~/.cargo/bin`. Once that directory is on your `PATH`,
+you can run `what-i-am-storing` from any directory.
+
+If zsh says `command not found` after installation, run
+`source "$HOME/.cargo/env"` for a rustup install, or run the line below.
+If the problem returns in new zsh terminals, add this line to `~/.zshrc`
+and open a new terminal:
+
+```zsh
+export PATH="$HOME/.cargo/bin:$PATH"
+```
+
+### Optional: build without installing
+
+```sh
+cargo build --locked --release
+./target/release/what-i-am-storing --help
+```
+
+This only builds a local binary. Use it from the repository directory in
+place of `what-i-am-storing`.
 
 ## 4. Allow access to protected folders (optional)
 
@@ -107,7 +120,7 @@ open samples/reports/index.html
 ```
 
 This builds a small fake home folder in `/tmp/demo-home` and regenerates the
-sample reports from it. It needs the release build from step 3.
+sample reports from it. It needs the optional release build from step 3.
 
 ## Connect a local MCP client
 
@@ -202,6 +215,6 @@ cargo test --locked --all-targets
 | `linker 'cc' not found` or `xcrun: error` | Install the Command Line Tools: `xcode-select --install` |
 | `feature edition2024 is required` | Rust is too old: `rustup update stable` |
 | `Operation not permitted` and **Partial scan** | Give your terminal Full Disk Access (step 4), or skip that folder with `--exclude 'Library/Mail'` |
-| `what-i-am-storing: command not found` | Use `./target/release/what-i-am-storing`, or install it (step 3) |
+| `what-i-am-storing: command not found` | Install the CLI and check your `PATH` (step 3) |
 | The home scan takes minutes | This is normal for millions of files. Scan a smaller folder, or add `--exclude` |
 | The HTML report shows itself in the results | Write the report outside the folder you are scanning (for example `$TMPDIR`) |
