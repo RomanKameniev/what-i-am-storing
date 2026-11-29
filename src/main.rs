@@ -1,0 +1,209 @@
+mod cloud;
+mod format;
+mod history;
+mod ranking;
+mod scan;
+mod text;
+mod web;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use scan::{ScanOptions, ScanStatus};
+use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    /// Include full paths and per-item warnings in text reports.
+    #[arg(long, global = true)]
+    details: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Scan one folder and report disk usage without opening file contents.
+    Scan {
+        /// Directory to scan on the local filesystem.
+        root: PathBuf,
+        #[command(flatten)]
+        options: ScanOptions,
+        /// Select text, JSON, or a self-contained HTML report.
+        #[arg(long, value_enum, default_value = "text")]
+        output: Output,
+        /// Also save an HTML report to the reports folder and record it in history.jsonl.
+        #[arg(long)]
+        save: bool,
+        /// Folder for saved reports, history.jsonl and index.html.
+        #[arg(long, default_value = "reports")]
+        reports_dir: PathBuf,
+    },
+    /// Show saved scans and how much space changed between them.
+    History {
+        /// Folder holding history.jsonl (written by `scan --save`).
+        #[arg(long, default_value = "reports")]
+        reports_dir: PathBuf,
+        /// Text table, JSON entries, or the HTML index page.
+        #[arg(long, value_enum, default_value = "text")]
+        output: Output,
+        /// Maximum number of most recent runs in the text table.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Discover likely local cloud-drive folders (no login, quota API, or transfer).
+    Cloud {
+        #[command(subcommand)]
+        command: CloudCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum CloudCommand {
+    /// Detect conventional sync roots; cloud capacity is reported as unknown.
+    Scan {
+        /// Home folder to inspect. Defaults to HOME.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "text")]
+        output: Output,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Output {
+    Text,
+    Json,
+    Html,
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(ScanStatus::Complete) => ExitCode::SUCCESS,
+        Ok(ScanStatus::Partial) => ExitCode::from(1),
+        Ok(ScanStatus::Cancelled) => ExitCode::from(130),
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let signal = Arc::clone(&cancelled);
+    ctrlc::set_handler(move || signal.store(true, Ordering::Relaxed))?;
+
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
+    let status = match cli.command {
+        Command::Scan {
+            root,
+            options,
+            output,
+            save,
+            reports_dir,
+        } => {
+            let show_progress = io::stderr().is_terminal();
+            let mut last_update = Instant::now();
+            let scan = scan::scan(&root, &options, &cancelled, |seen| {
+                if show_progress && last_update.elapsed() >= Duration::from_secs(1) {
+                    eprintln!("Scanning: {seen} entries examined");
+                    last_update = Instant::now();
+                }
+            })?;
+            match output {
+                Output::Text => text::write_text(&mut stdout, &scan, cli.details)?,
+                Output::Json => write_json(&mut stdout, &scan)?,
+                Output::Html => web::write_html(&mut stdout, &scan)?,
+            }
+            if save {
+                let (path, _) = history::save(&reports_dir, &scan, |file| {
+                    let mut out = io::BufWriter::new(file);
+                    web::write_html(&mut out, &scan)?;
+                    out.flush()
+                })?;
+                let index = refresh_index(&reports_dir)?;
+                eprintln!(
+                    "Saved report: {}\nHistory: {}",
+                    path.display(),
+                    index.display()
+                );
+            }
+            scan.scan_status
+        }
+        Command::History {
+            reports_dir,
+            output,
+            limit,
+        } => {
+            let log = history::load(&reports_dir)?;
+            match output {
+                Output::Text => text::write_history_text(&mut stdout, &log, limit)?,
+                Output::Json => write_json(&mut stdout, &log)?,
+                Output::Html => web::write_index(&mut stdout, &log)?,
+            }
+            unreadable_warning(&reports_dir, &log)
+        }
+        Command::Cloud {
+            command: CloudCommand::Scan { home, output },
+        } => {
+            let home = home
+                .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "HOME is unavailable; supply --home",
+                    )
+                })?;
+            let scan = cloud::discover(&home, &cancelled)?;
+            match output {
+                Output::Text => text::write_cloud_text(&mut stdout, &scan, cli.details)?,
+                Output::Json => write_json(&mut stdout, &scan)?,
+                Output::Html => web::write_cloud_html(&mut stdout, &scan)?,
+            }
+            scan.scan_status
+        }
+    };
+    stdout.flush()?;
+    Ok(status)
+}
+
+fn refresh_index(dir: &Path) -> io::Result<PathBuf> {
+    let log = history::load(dir)?;
+    unreadable_warning(dir, &log);
+    history::write_index(dir, |file| {
+        let mut out = io::BufWriter::new(file);
+        web::write_index(&mut out, &log)?;
+        out.flush()
+    })
+}
+
+fn unreadable_warning(dir: &Path, log: &history::History) -> ScanStatus {
+    if log.unreadable_lines.is_empty() {
+        return ScanStatus::Complete;
+    }
+    let lines: Vec<_> = log
+        .unreadable_lines
+        .iter()
+        .map(|line| format!("line {line}"))
+        .collect();
+    eprintln!(
+        "warning: skipped unreadable {}: {}",
+        dir.join(history::LOG_FILE).display(),
+        lines.join(", ")
+    );
+    ScanStatus::Partial
+}
+
+fn write_json(
+    out: &mut impl Write,
+    report: &impl serde::Serialize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    serde_json::to_writer_pretty(&mut *out, report)?;
+    writeln!(out)?;
+    Ok(())
+}

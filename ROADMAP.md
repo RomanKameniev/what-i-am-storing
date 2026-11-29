@@ -1,6 +1,12 @@
 # Creation roadmap
 
-**Status:** proposed work; no implementation exists yet.
+**Status:** the initial read-only CLI implements live inventory and ranking
+from milestones 1 and 2. Saved reports, retention, pagination, and broader
+platform feasibility work remain open. Compact terminal tables and a
+self-contained read-only HTML dashboard are available. No mutation, MCP, live
+dashboard, or cloud transfer features are implemented. Local cloud-root discovery
+is available; account quota is deliberately unknown pending an authenticated
+integration.
 
 ## Delivery strategy
 
@@ -17,6 +23,9 @@ and provider feasibility work.
 ## 0. Validate the workflow and platform assumptions
 
 **Depends on:** nothing.
+
+macOS is the initial target. A minimum supported version, comparison against
+macOS Storage, and native cleanup/cloud feasibility still need validation.
 
 Work:
 
@@ -46,7 +55,12 @@ Acceptance:
 
 ## 1. Establish the Rust CLI and read-only inventory
 
-**Depends on:** 0.
+**Depends on:** the read-only platform decisions in 0. Native cleanup and
+provider spikes are not prerequisites for scanning an ordinary local folder.
+
+Live scans have explicit roots, literal exclusions, cancellation, progress,
+byte accounting, JSON output, and partial-scan reporting. Provider-managed
+directories and final platform support have not been validated.
 
 Work:
 
@@ -73,19 +87,47 @@ Acceptance:
   time and peak memory, and set a reproducible performance budget from that
   baseline. The scan reports progress and remains cancellable.
 
+**Initial benchmark:** on macOS 26.7 (Intel Core i7-9750H), the release binary
+scanned a temporary tree of 100 folders with 1,000 files each (one 1 GiB sparse
+file, the rest empty) in 0.77 seconds and about 71 MiB peak RSS. Reproduce with
+`/usr/bin/time -l` and `scan ROOT --output json --min-bytes 0`; fixture creation
+is not timed. For this fixture on the same Mac, investigate runs exceeding
+2 seconds or 128 MiB. This is a local regression budget, not a claim about
+real-world folders or cloud drives. The cancellation smoke test also returned
+a valid partial report and exit code 130.
+
+With the expanded scoring/count fields, the same fixture completed in
+1.36 seconds at about 80 MiB peak RSS, still within that budget. Sparse-file
+accounting, unchanged file access/modification metadata, subtree counts, and
+cancellation were rechecked.
+
 ## 2. Persist scans and produce explainable rankings
 
 **Depends on:** 1.
 
+Live space-and-age ranking, filtering, directory totals, folder-depth breakdowns,
+file/subfolder/stale-space counts, path-based cleanup warnings, cleanup tiers,
+a "Clean first" section for regenerable developer/cache data (node_modules,
+Docker, build output, package and app caches) with per-kind totals and cleanup
+commands, and JSON export are available. Saved scans are available too:
+`scan --save` writes a timestamped HTML report plus a `history.jsonl` summary
+line into `./reports/`, refreshes a progress dashboard (`index.html`), and
+`history` compares each run with the previous scan of the same folder. Persisted IDs, retention, pagination, enforced action eligibility,
+and saved folder drill-down remain part of this milestone.
+
 Work:
 
-- Store local scan metadata in SQLite with schema versioning, partial/completed
-  states, retention, and a purge command.
+- Done: JSON-lines scan history with schema versioning, partial/completed
+  states and per-kind progress. Remaining: retention and a purge command;
+  move to SQLite only if row-level drill-down or querying needs it.
 - Aggregate folder sizes without counting the same hard-linked file repeatedly
   within a report scope. Show why clone/snapshot savings remain uncertain.
-- Define a deterministic priority calculation using allocated bytes, age
-  evidence/confidence, and recovery risk. Keep protected candidates out of action
-  eligibility regardless of their size.
+- Use the deterministic cleanup-tier then space-and-age ordering documented in
+  the README (user decision: developer and cache data ranks first). Keep
+  protected candidates out of future action eligibility regardless of rank.
+- Future: the dashboard's per-kind cleanup buttons should run the owning tool's
+  command (for example `npm cache clean`, `docker builder prune`) only after
+  plan preview and local approval.
 - Include names, paths, folder drill-down, rank, reason, timestamps with source,
   risk, logical/allocated size, and reclaim estimate confidence in each report.
 - Add size/age/risk filters, explicit sorting, pagination, stable IDs, and report
@@ -173,6 +215,13 @@ Acceptance:
 
 **Depends on:** 2; action controls depend on 3; cloud controls depend on 6.
 
+An initial presentation slice is available: compact terminal tables with
+optional full details, plus `--output html` for storage and cloud reports.
+The offline HTML UI includes summary cards, searchable/sortable exported rows,
+expandable paths/warnings, explicit errors/unknown values, and responsive
+scrollable tables. It is not a live scanner, persisted-report browser, or
+cleanup interface. Search and sorting cannot access rows omitted from export.
+
 Work:
 
 - Add a terminal dashboard over saved/current scan records with rank, name,
@@ -198,6 +247,12 @@ Acceptance:
 
 **Depends on:** 0 provider spike, 2 inventory, and 3 action safety.
 MCP/dashboard integration additionally depends on 4/5 respectively.
+
+Conventional local-root discovery is implemented as `cloud scan`. This is
+read-only directory-hint detection, not account verification: quota fields are
+unknown and every root is marked not transfer-ready. Authenticated quota APIs
+are deferred by the current scope choice. This does not satisfy the full
+cloud-workflow release gate below.
 
 Work:
 
@@ -265,9 +320,8 @@ Acceptance:
 
 ## Cross-cutting verification and release readiness
 
-- Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
-  relevant `cargo test` targets once the Rust package exists. These are future
-  gates, not checks available in this documentation-only repository today.
+- Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
+  and `cargo test --locked --all-targets`. macOS CI is configured to run them.
 - Use deterministic fixtures for ranking/contracts and disposable directories
   for mutations. Test native Trash/provider behavior on the supported macOS
   target, not only mocked interfaces.
