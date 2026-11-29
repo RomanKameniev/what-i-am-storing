@@ -1,0 +1,8 @@
+Complete cloud discovery: /private/tmp/demo-home
+| Provider hint    | Local root                                  | Cloud free | Status             |
++------------------+---------------------------------------------+------------+--------------------+
+| Dropbox          | Library/CloudStorage/Dropbox                | Unknown    | Not transfer-ready |
+| Google Drive     | Library/CloudStorage/GoogleDrive-demo@ex... | Unknown    | Not transfer-ready |
+| iCloud Drive     | Library/Mobile Documents/com~apple~Cloud... | Unknown    | Not transfer-ready |
+Skipped 0 symlink discovery paths.
+Local directory hints do not prove an active account or sync status. Cloud capacity/used/available bytes are unknown: authenticated quota APIs are not implemented. Local disk free space is not cloud quota. No transfers are performed. Custom sync roots and providers without local folders may not be detected.

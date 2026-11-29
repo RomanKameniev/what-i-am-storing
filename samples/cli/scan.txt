@@ -1,0 +1,91 @@
+Complete scan: /private/tmp/demo-home
+On disk: 216.0 MiB | Logical: 216.0 MiB | Files: 14 | Folders: 44
+Potentially stale (90+ days): 125.0 MiB in 9 files | Unknown age: 0
+Skipped: 0 exclusions, 0 links, 0 other-volume entries, 0 special entries, 0 hard-link aliases
+
+Clean first: developer & cache data (135.0 MiB in 7 files across 7 regenerable locations)
+| Tier | Kind                   | Places |    On disk |     Files | Stale size | Last active |
++------+------------------------+--------+------------+-----------+------------+-------------+
+|    1 | Docker Desktop         |      1 |   48.0 MiB |         1 |        0 B |      5d ago |
+|    1 | App cache              |      1 |   26.0 MiB |         1 |        0 B |      2d ago |
+|    1 | Rust build output      |      1 |   21.0 MiB |         1 |   21.0 MiB |    120d ago |
+|    1 | npm cache              |      1 |   14.0 MiB |         1 |        0 B |     60d ago |
+|    1 | Homebrew cache         |      1 |   11.0 MiB |         1 |   11.0 MiB |    150d ago |
+|    1 | JS build cache         |      1 |    9.0 MiB |         1 |    9.0 MiB |    200d ago |
+|    1 | pip cache              |      1 |    6.0 MiB |         1 |    6.0 MiB |    300d ago |
+|    2 | iOS simulators         |      1 |   22.0 MiB |         1 |   22.0 MiB |    400d ago |
+
+Top cleanup locations (8/8 rows; locations never overlap, so sizes can be added)
+|   # | Location                               | Kind                 |    On disk |     Files | Last active |
++-----+----------------------------------------+----------------------+------------+-----------+-------------+
+|   1 | Library/Containers/com.docker.docker   | Docker Desktop       |   48.0 MiB |         1 |      5d ago |
+|   2 | Library/Caches/com.example.Browser     | App cache            |   26.0 MiB |         1 |      2d ago |
+|   3 | Projects/cli-tool/target               | Rust build output    |   21.0 MiB |         1 |    120d ago |
+|   4 | .npm                                   | npm cache            |   14.0 MiB |         1 |     60d ago |
+|   5 | Library/Caches/Homebrew                | Homebrew cache       |   11.0 MiB |         1 |    150d ago |
+|   6 | Projects/shop-web/.next                | JS build cache       |    9.0 MiB |         1 |    200d ago |
+|   7 | Library/Caches/pip                     | pip cache            |    6.0 MiB |         1 |    300d ago |
+|   8 | Library/Developer/CoreSimulator/Dev... | iOS simulators       |   22.0 MiB |         1 |    400d ago |
+How to clean each kind:
+  Docker Desktop: Container images, build cache and VM disk. Run `docker system df`, then `docker builder prune` and `docker image prune -a`; check volumes before `docker system prune --volumes`. Never delete the VM disk file directly.
+  App cache: Regenerable application cache. Quit the app, then delete the folder or use its cleanup control; it is rebuilt as needed.
+  Rust build output: Rust build output. Run `cargo clean` in the project (or delete the folder).
+  npm cache: npm download cache. Run `npm cache clean --force`.
+  Homebrew cache: Downloaded bottles and sources. Run `brew cleanup --prune=all`.
+  JS build cache: Frontend framework build cache. Delete; rebuilt on the next build.
+  pip cache: Python package downloads. Run `pip cache purge`.
+  iOS simulators: Simulator devices may hold test app data. Run `xcrun simctl delete unavailable`, then delete unused devices in Xcode > Devices and Simulators.
+
+Folders by review priority (15/15 depth-matched rows; nested totals overlap)
+|   # | Folder                   |    On disk |     Files | Subfolders | Stale files | Stale size | Review       |
++-----+--------------------------+------------+-----------+------------+-------------+------------+--------------+
+|   1 | Library/Caches           |   43.0 MiB |         3 |          6 |           2 |   17.0 MiB | 1 Cache      |
+|   2 | .npm                     |   14.0 MiB |         1 |          3 |           0 |        0 B | 1 Dev build  |
+|   3 | .npm/_cacache            |   14.0 MiB |         1 |          2 |           0 |        0 B | 1 Dev build  |
+|   4 | Library/Developer        |   22.0 MiB |         1 |          5 |           1 |   22.0 MiB | 2 Developer  |
+|   5 | Documents                |   37.0 MiB |         2 |          1 |           1 |   35.0 MiB | 3 User data  |
+|   6 | Documents/Archive        |   35.0 MiB |         1 |          0 |           1 |   35.0 MiB | 3 User data  |
+|   7 | Library                  |  113.0 MiB |         5 |         24 |           3 |   39.0 MiB | 3 App data   |
+|   8 | Downloads                |   19.0 MiB |         1 |          0 |           1 |   19.0 MiB | 3 User data  |
+|   9 | Projects                 |   32.0 MiB |         4 |          9 |           3 |   31.0 MiB | 3 User data  |
+|  10 | Projects/cli-tool        |   22.0 MiB |         2 |          3 |           2 |   22.0 MiB | 3 User data  |
+|  11 | Projects/shop-web        |   10.0 MiB |         2 |          4 |           1 |    9.0 MiB | 3 User data  |
+|  12 | Library/Containers       |   48.0 MiB |         1 |          5 |           0 |        0 B | 3 App data   |
+|  13 | .ssh                     |    1.0 MiB |         1 |          0 |           1 |    1.0 MiB | 4 Protected  |
+|  14 | Library/CloudStorage     |        0 B |         0 |          2 |           0 |        0 B | 4 Synced     |
+|  15 | Library/Mobile Documents |        0 B |         0 |          1 |           0 |        0 B | 4 Synced     |
+
+Files by review priority (14/14 matching rows)
+|   # | File                                        |    On disk |       Age | Review       |
++-----+---------------------------------------------+------------+-----------+--------------+
+|   1 | libcore.rlib                                |   21.0 MiB |      120d | 1 Dev build  |
+|   2 | client.pack                                 |    9.0 MiB |      200d | 1 Dev build  |
+|   3 | wheel.bin                                   |    6.0 MiB |      300d | 1 Cache      |
+|   4 | node.bottle.tar.gz                          |   11.0 MiB |      150d | 1 Cache      |
+|   5 | aa                                          |   14.0 MiB |       60d | 1 Dev build  |
+|   6 | Docker.raw                                  |   48.0 MiB |        5d | 1 Docker/VM  |
+|   7 | f_000001                                    |   26.0 MiB |        2d | 1 Cache      |
+|   8 | disk.img                                    |   22.0 MiB |      400d | 2 Developer  |
+|   9 | trip-2019.mov                               |   35.0 MiB |      700d | 3 User data  |
+|  10 | Installer-2.4.dmg                           |   19.0 MiB |      380d | 3 User data  |
+|  11 | Cargo.toml                                  |    1.0 MiB |      120d | 3 User data  |
+|  12 | taxes-2025.pdf                              |    2.0 MiB |       40d | 3 User data  |
+|  13 | app.tsx                                     |    1.0 MiB |       30d | 3 User data  |
+|  14 | id_demo                                     |    1.0 MiB |      500d | 4 Protected  |
+
+Full paths, warnings and raw scores: add --details, or use --output html.
+  Cache: Regenerable cache: quit the owning application first, then delete it or use the app's cleanup control. Expect it to be rebuilt.
+  Dev build: npm download cache. Run `npm cache clean --force`.
+  Developer: SDK/emulator/simulator data: remove unused devices or packages through Xcode (`xcrun simctl delete unavailable`) or Android Studio, not individual disk images.
+  User data: Review contents and whether a copy is needed; old timestamps do not prove a file is disposable.
+  App data: Library/app state may contain databases, volumes, or user data. Inspect this folder and use the owning application's cleanup tools.
+  Protected: Credential/configuration data: do not remove based on size or age.
+  Synced: Do not delete to offload: deletion may sync remotely. Verify upload and use the provider's release-local-copy control.
+  Docker/VM: Container images, build cache and VM disk. Run `docker system df`, then `docker builder prune` and `docker image prune -a`; check volumes before `docker system prune --volumes`. Never delete the VM disk file directly.
+Review tier: 1 = clean first (regenerable dev/cache), 2 = use dev tools, 3 = review, 4 = keep/careful.
+* Skipped/unscanned descendants; counts cover observed files only.
+Age is a filesystem hint, not a last-used date. Stale size is NOT safe-to-delete space.
+Rows are ordered by cleanup tier first (1 = regenerable developer/cache data, 2 = tool-managed developer data, 3 = review, 4 = keep/careful), then by priority = allocated bytes x (1 + activity age in days, capped at 365). Unknown age scores 0. Folder scores sum distinct file scores. Priority is not permission to delete.
+Activity timestamps are hints, not proof of disuse. Allocated bytes are an unverified estimate, not guaranteed savings (APFS clones, snapshots, and cloud-managed files may retain storage).
+Saved report: reports/2026-11-29-14-24-35-demo-home.html
+History: reports/index.html

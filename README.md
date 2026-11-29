@@ -5,9 +5,15 @@ identifying large, potentially stale files.
 
 **Status: read-only CLI available.** The current tool reports files and folder
 totals for an explicitly selected directory. It does not move, delete, or
-upload anything. Compact terminal tables, offline HTML statistics, and local
-cloud-drive discovery are available. Cloud quota, saved scans, an interactive
-terminal dashboard, MCP, cleanup, and cloud offloading are planned.
+upload anything. Compact terminal tables, offline HTML statistics, saved
+reports with a progress history, and local cloud-drive discovery are available.
+Cloud quota, an interactive terminal dashboard, MCP, cleanup, and cloud
+offloading are planned.
+
+See [samples/](samples/README.md) for screenshots and real output from a
+synthetic home folder.
+
+![Clean first section of the HTML report](samples/screenshots/02-clean-first.png)
 
 ## Get started
 

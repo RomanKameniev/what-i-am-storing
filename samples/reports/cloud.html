@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>What I am storing - local report</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f6fa;
+      --surface: #fff;
+      --ink: #17243a;
+      --muted: #526078;
+      --border: #c8d1df;
+      --accent: #234caf;
+      --soft: #e9efff;
+      --caution: #815100;
+      --notice: #fff5dd;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, sans-serif; }
+    main { max-width: 1420px; margin: auto; padding: 36px 28px; }
+    h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.2; margin: 8px 0 12px; }
+    h2 { font-size: 21px; margin: 0 0 10px; }
+    p { margin: 8px 0; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 750; letter-spacing: .1em; }
+    .root, .path, code { overflow-wrap: anywhere; word-break: break-word; }
+    .root { color: var(--muted); font-family: ui-monospace, monospace; }
+    .badge { display: inline-block; background: var(--soft); color: #203d81; border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 650; }
+    .tier-1 { background: #dcf2e4; color: #0b5232; }
+    .tier-2 { background: #e5ecfb; color: #203d81; }
+    .tier-4 { background: var(--notice); color: var(--caution); }
+    .cleanup { margin: 32px 0; padding: 22px 24px 4px; background: var(--surface); border: 2px solid #4f9d72; border-radius: var(--radius); }
+    .cleanup .report-section { margin: 20px 0; }
+    .notice { background: var(--notice); border: 1px solid #d8b975; border-radius: var(--radius); margin: 24px 0; padding: 16px 20px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin: 24px 0; }
+    .stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+    .stat h2 { font-size: 14px; color: var(--muted); }
+    .stat .value { font-size: 30px; font-weight: 750; line-height: 1.3; }
+    .stat p:last-child { color: var(--muted); font-size: 13px; }
+    .muted, footer { color: var(--muted); }
+    .muted, footer, .notice { overflow-wrap: anywhere; }
+    .scan-notes { margin: 18px 0; padding: 14px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    .search-tools { margin: 28px 0; }
+    label { display: block; color: var(--ink); font-size: 14px; font-weight: 650; }
+    input, select { color: var(--ink); background: var(--surface); border: 1px solid #8492a8; border-radius: 7px; padding: 10px 12px; font: inherit; }
+    input { display: block; margin-top: 8px; width: min(100%, 600px); }
+    select { display: block; margin-top: 5px; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .report-section { margin: 32px 0; }
+    .table-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; margin: 16px 0; }
+    .row-count { color: var(--muted); font-size: 13px; }
+    .table-scroll { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    caption { text-align: left; font-weight: 650; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    th { background: #edf1f8; font-size: 13px; color: #394a65; white-space: nowrap; }
+    td, th { padding: 14px 16px; border-bottom: 1px solid #dbe1eb; vertical-align: top; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #f6f8fd; }
+    .item { min-width: 240px; max-width: 430px; }
+    .number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    small { display: block; color: var(--muted); font-size: 12px; white-space: normal; margin-top: 6px; min-width: 110px; }
+    .caution { color: var(--caution); }
+    .gain { color: #0b5232; font-weight: 650; }
+    a { color: var(--accent); font-weight: 650; }
+    summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
+    .item details[open] { min-width: 240px; }
+    .item details p { font-size: 13px; margin: 12px 0; }
+    .empty-state { padding: 16px; }
+    footer { border-top: 1px solid var(--border); padding-top: 20px; margin-top: 28px; font-size: 13px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 600px) {
+      main { padding: 20px 14px; }
+      .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+      .stat { padding: 14px; min-width: 0; }
+      .stat .value { font-size: 23px; overflow-wrap: anywhere; }
+      td, th { padding: 12px; }
+    }
+    @media print {
+      .search-tools, .table-tools { display: none !important; }
+      body { background: #fff; }
+      main { padding: 0; }
+      .table-scroll { overflow: visible; }
+    }
+  </style>
+</head>
+<body>
+<main>
+<header><p class="eyebrow">WHAT I AM STORING / LOCAL REPORT</p><h1>Your cloud-drive hints</h1><p class="root">/private/tmp/demo-home</p><p><span class="badge">Complete scan</span> <span class="badge">Read-only</span></p></header><aside class="notice"><strong>Review, don't delete blindly.</strong> Age is a filesystem hint, not a last-used date. Old bytes are not guaranteed cleanup savings. This page cannot move, delete or upload files.</aside>
+<section class="stats" aria-label="Cloud discovery summary"><article class="stat"><h2>Local roots found</h2><p class="value">3</p><p>Directory hints, not verified accounts</p></article><article class="stat"><h2>Cloud available space</h2><p class="value">Unknown</p><p>Requires an authenticated quota integration</p></article></section><p class="muted">Local directory hints do not prove an active account or sync status. Cloud capacity/used/available bytes are unknown: authenticated quota APIs are not implemented. Local disk free space is not cloud quota. No transfers are performed. Custom sync roots and providers without local folders may not be detected.</p><div class="search-tools" hidden><label for="search">Search included names, paths or review notes</label><input id="search" type="search" placeholder="For example: node_modules, Docker, Caches" autocomplete="off"></div><noscript><p>Search and sort require JavaScript. All included statistics, rows, and expandable details remain readable without it.</p></noscript><section class="report-section"><h2>Providers</h2><p class="muted">Local roots only; no login, account verification, quota check or transfer.</p><div class="table-tools" hidden><label>Sort Providers<select data-table="providers"><option value="order">Scan order</option><option value="name">Name</option></select></label><p class="row-count" aria-live="polite"></p></div><div class="table-scroll" tabindex="0" role="region" aria-label="Providers table"><table id="providers"><caption>Providers: included scan rows</caption><thead><tr><th scope="col">Scan #</th><th scope="col">Provider / details</th><th scope="col">Cloud available</th><th scope="col">Status</th></tr></thead><tbody><tr data-order="0" data-priority="0" data-size="0" data-name="Dropbox"><td class="number">1</td><td class="item"><details><summary>Dropbox</summary><p class="path"><code>/private/tmp/demo-home/Library/CloudStorage/Dropbox</code></p><p>Local directory hint only.</p></details></td><td>Unknown</td><td><span class="badge">Not transfer-ready</span></td></tr><tr data-order="1" data-priority="0" data-size="0" data-name="Google Drive"><td class="number">2</td><td class="item"><details><summary>Google Drive</summary><p class="path"><code>/private/tmp/demo-home/Library/CloudStorage/GoogleDrive-demo@example.com</code></p><p>Local directory hint only.</p></details></td><td>Unknown</td><td><span class="badge">Not transfer-ready</span></td></tr><tr data-order="2" data-priority="0" data-size="0" data-name="iCloud Drive"><td class="number">3</td><td class="item"><details><summary>iCloud Drive</summary><p class="path"><code>/private/tmp/demo-home/Library/Mobile Documents/com~apple~CloudDocs</code></p><p>Local directory hint only.</p></details></td><td>Unknown</td><td><span class="badge">Not transfer-ready</span></td></tr></tbody></table><p class="empty-state" hidden>No included rows to show.</p></div></section><p class="muted">0 symlink discovery paths skipped. No roots found does not rule out cloud accounts.</p><footer>Offline report. Paths can be sensitive: share only deliberately.</footer>
+</main>
+<script>
+  "use strict";
+  const search = document.getElementById("search");
+  const views = Array.from(document.querySelectorAll("table")).map((table) => ({
+    table,
+    body: table.tBodies[0],
+    rows: Array.from(table.tBodies[0].rows),
+    section: table.closest("section"),
+    sort: document.querySelector(`select[data-table="${table.id}"]`),
+  }));
+  const compareNumber = (a, b, key) => {
+    const first = BigInt(a.dataset[key]);
+    const second = BigInt(b.dataset[key]);
+    return first === second ? 0 : first > second ? -1 : 1;
+  };
+  const update = (view) => {
+    const query = search.value.trim().toLocaleLowerCase();
+    const key = view.sort.value;
+    const rows = [...view.rows].sort((a, b) => {
+      const initial = Number(a.dataset.order) - Number(b.dataset.order);
+      if (key === "order") return initial;
+      const result = key === "name"
+        ? a.dataset.name.localeCompare(b.dataset.name)
+        : compareNumber(a, b, key);
+      return result || initial;
+    });
+    let visible = 0;
+    for (const row of rows) {
+      row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
+      if (!row.hidden) visible += 1;
+    }
+    view.body.replaceChildren(...rows);
+    view.section.querySelector(".row-count").textContent = `${visible} of ${rows.length} included rows`;
+    const emptyState = view.section.querySelector(".empty-state");
+    emptyState.textContent = query ? "No rows match your search." : "No included rows to show.";
+    emptyState.hidden = visible !== 0;
+  };
+  for (const view of views) {
+    view.sort.addEventListener("change", () => update(view));
+    update(view);
+  }
+  search.addEventListener("input", () => views.forEach(update));
+  document.querySelectorAll(".search-tools, .table-tools").forEach((element) => {
+    element.hidden = false;
+  });
+</script>
+</body>
+</html>

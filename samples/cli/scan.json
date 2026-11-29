@@ -1,0 +1,300 @@
+{
+  "schema_version": 3,
+  "root": {
+    "path": "/private/tmp/demo-home",
+    "name": "demo-home"
+  },
+  "scan_status": "complete",
+  "file_sort": "priority",
+  "stale_days": 90,
+  "totals": {
+    "allocated_bytes": 226492416,
+    "logical_bytes": 226492416,
+    "distinct_files": 14,
+    "descendant_folders": 43,
+    "stale_files": 9,
+    "stale_allocated_bytes": 131072000,
+    "unknown_activity_files": 0,
+    "newest_activity_age_days": 2,
+    "priority_score": 39272316928,
+    "has_unscanned_descendants": false
+  },
+  "scanned_folders": 44,
+  "matching_folders": 15,
+  "matching_files": 14,
+  "score_explanation": "Rows are ordered by cleanup tier first (1 = regenerable developer/cache data, 2 = tool-managed developer data, 3 = review, 4 = keep/careful), then by priority = allocated bytes x (1 + activity age in days, capped at 365). Unknown age scores 0. Folder scores sum distinct file scores. Priority is not permission to delete.",
+  "cleanup_candidate_bytes": 141557760,
+  "cleanup_candidate_files": 7,
+  "matching_candidates": 8,
+  "cleanup_groups": [
+    {
+      "kind": "Docker Desktop",
+      "tier": "clean_first",
+      "locations": 1,
+      "allocated_bytes": 50331648,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 0,
+      "newest_activity_age_days": 5,
+      "guidance": "Container images, build cache and VM disk. Run `docker system df`, then `docker builder prune` and `docker image prune -a`; check volumes before `docker system prune --volumes`. Never delete the VM disk file directly."
+    },
+    {
+      "kind": "App cache",
+      "tier": "clean_first",
+      "locations": 1,
+      "allocated_bytes": 27262976,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 0,
+      "newest_activity_age_days": 2,
+      "guidance": "Regenerable application cache. Quit the app, then delete the folder or use its cleanup control; it is rebuilt as needed."
+    },
+    {
+      "kind": "Rust build output",
+      "tier": "clean_first",
+      "locations": 1,
+      "allocated_bytes": 22020096,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 22020096,
+      "newest_activity_age_days": 120,
+      "guidance": "Rust build output. Run `cargo clean` in the project (or delete the folder)."
+    },
+    {
+      "kind": "npm cache",
+      "tier": "clean_first",
+      "locations": 1,
+      "allocated_bytes": 14680064,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 0,
+      "newest_activity_age_days": 60,
+      "guidance": "npm download cache. Run `npm cache clean --force`."
+    },
+    {
+      "kind": "Homebrew cache",
+      "tier": "clean_first",
+      "locations": 1,
+      "allocated_bytes": 11534336,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 11534336,
+      "newest_activity_age_days": 150,
+      "guidance": "Downloaded bottles and sources. Run `brew cleanup --prune=all`."
+    },
+    {
+      "kind": "JS build cache",
+      "tier": "clean_first",
+      "locations": 1,
+      "allocated_bytes": 9437184,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 9437184,
+      "newest_activity_age_days": 200,
+      "guidance": "Frontend framework build cache. Delete; rebuilt on the next build."
+    },
+    {
+      "kind": "pip cache",
+      "tier": "clean_first",
+      "locations": 1,
+      "allocated_bytes": 6291456,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 6291456,
+      "newest_activity_age_days": 300,
+      "guidance": "Python package downloads. Run `pip cache purge`."
+    },
+    {
+      "kind": "iOS simulators",
+      "tier": "tool_managed",
+      "locations": 1,
+      "allocated_bytes": 23068672,
+      "distinct_files": 1,
+      "stale_allocated_bytes": 23068672,
+      "newest_activity_age_days": 400,
+      "guidance": "Simulator devices may hold test app data. Run `xcrun simctl delete unavailable`, then delete unused devices in Xcode > Devices and Simulators."
+    }
+  ],
+  "cleanup_candidates": [
+    {
+      "path": "/private/tmp/demo-home/Library/Containers/com.docker.docker",
+      "name": "com.docker.docker",
+      "kind": "Docker Desktop",
+      "allocated_bytes": 50331648,
+      "logical_bytes": 50331648,
+      "distinct_files": 1,
+      "descendant_folders": 4,
+      "stale_files": 0,
+      "stale_allocated_bytes": 0,
+      "unknown_activity_files": 0,
+      "newest_activity_age_days": 5,
+      "priority_score": 301989888,
+      "has_unscanned_descendants": false,
+      "cleanup": {
+        "category": "container_data",
+        "tier": "clean_first",
+        "guidance": "Container images, build cache and VM disk. Run `docker system df`, then `docker builder prune` and `docker image prune -a`; check volumes before `docker system prune --volumes`. Never delete the VM disk file directly."
+      }
+    },
+    {
+      "path": "/private/tmp/demo-home/Library/Caches/com.example.Browser",
+      "name": "com.example.Browser",
+      "kind": "App cache",
+      "allocated_bytes": 27262976,
+      "logical_bytes": 27262976,
+      "distinct_files": 1,
+      "descendant_folders": 1,
+      "stale_files": 0,
+      "stale_allocated_bytes": 0,
+      "unknown_activity_files": 0,
+      "newest_activity_age_days": 2,
+      "priority_score": 81788928,
+      "has_unscanned_descendants": false,
+      "cleanup": {
+        "category": "cache",
+        "tier": "clean_first",
+        "guidance": "Regenerable application cache. Quit the app, then delete the folder or use its cleanup control; it is rebuilt as needed."
+      }
+    },
+    {
+      "path": "/private/tmp/demo-home/Projects/cli-tool/target",
+      "name": "target",
+      "kind": "Rust build output",
+      "allocated_bytes": 22020096,
+      "logical_bytes": 22020096,
+      "distinct_files": 1,
+      "descendant_folders": 2,
+      "stale_files": 1,
+      "stale_allocated_bytes": 22020096,
+      "unknown_activity_files": 0,
+      "newest_activity_age_days": 120,
+      "priority_score": 2664431616,
+      "has_unscanned_descendants": false,
+      "cleanup": {
+        "category": "dev_artifact",
+        "tier": "clean_first",
+        "guidance": "Rust build output. Run `cargo clean` in the project (or delete the folder)."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "/private/tmp/demo-home/Projects/cli-tool/target/release/deps/libcore.rlib",
+      "name": "libcore.rlib",
+      "allocated_bytes": 22020096,
+      "logical_bytes": 22020096,
+      "accessed_at_unix_seconds": 1785590640,
+      "modified_at_unix_seconds": 1785590640,
+      "activity_age_days": 120,
+      "priority_group": "potentially_stale",
+      "reason": "both access and modification are old",
+      "link_count": 1,
+      "estimated_reclaimable_bytes": 22020096,
+      "priority_score": 2664431616,
+      "cleanup": {
+        "category": "dev_artifact",
+        "tier": "clean_first",
+        "guidance": "Rust build output. Run `cargo clean` in the project (or delete the folder)."
+      }
+    },
+    {
+      "path": "/private/tmp/demo-home/Projects/shop-web/.next/cache/webpack/client.pack",
+      "name": "client.pack",
+      "allocated_bytes": 9437184,
+      "logical_bytes": 9437184,
+      "accessed_at_unix_seconds": 1778678640,
+      "modified_at_unix_seconds": 1778678640,
+      "activity_age_days": 200,
+      "priority_group": "potentially_stale",
+      "reason": "both access and modification are old",
+      "link_count": 1,
+      "estimated_reclaimable_bytes": 9437184,
+      "priority_score": 1896873984,
+      "cleanup": {
+        "category": "dev_artifact",
+        "tier": "clean_first",
+        "guidance": "Frontend framework build cache. Delete; rebuilt on the next build."
+      }
+    },
+    {
+      "path": "/private/tmp/demo-home/Library/Caches/pip/http/wheel.bin",
+      "name": "wheel.bin",
+      "allocated_bytes": 6291456,
+      "logical_bytes": 6291456,
+      "accessed_at_unix_seconds": 1770042240,
+      "modified_at_unix_seconds": 1770042240,
+      "activity_age_days": 300,
+      "priority_group": "potentially_stale",
+      "reason": "both access and modification are old",
+      "link_count": 1,
+      "estimated_reclaimable_bytes": 6291456,
+      "priority_score": 1893728256,
+      "cleanup": {
+        "category": "cache",
+        "tier": "clean_first",
+        "guidance": "Python package downloads. Run `pip cache purge`."
+      }
+    }
+  ],
+  "folders": [
+    {
+      "path": "/private/tmp/demo-home/Library/Caches",
+      "name": "Caches",
+      "allocated_bytes": 45088768,
+      "logical_bytes": 45088768,
+      "distinct_files": 3,
+      "descendant_folders": 6,
+      "stale_files": 2,
+      "stale_allocated_bytes": 17825792,
+      "unknown_activity_files": 0,
+      "newest_activity_age_days": 2,
+      "priority_score": 3717201920,
+      "has_unscanned_descendants": false,
+      "cleanup": {
+        "category": "cache",
+        "tier": "clean_first",
+        "guidance": "Regenerable cache: quit the owning application first, then delete it or use the app's cleanup control. Expect it to be rebuilt."
+      }
+    },
+    {
+      "path": "/private/tmp/demo-home/.npm",
+      "name": ".npm",
+      "allocated_bytes": 14680064,
+      "logical_bytes": 14680064,
+      "distinct_files": 1,
+      "descendant_folders": 3,
+      "stale_files": 0,
+      "stale_allocated_bytes": 0,
+      "unknown_activity_files": 0,
+      "newest_activity_age_days": 60,
+      "priority_score": 895483904,
+      "has_unscanned_descendants": false,
+      "cleanup": {
+        "category": "dev_artifact",
+        "tier": "clean_first",
+        "guidance": "npm download cache. Run `npm cache clean --force`."
+      }
+    },
+    {
+      "path": "/private/tmp/demo-home/.npm/_cacache",
+      "name": "_cacache",
+      "allocated_bytes": 14680064,
+      "logical_bytes": 14680064,
+      "distinct_files": 1,
+      "descendant_folders": 2,
+      "stale_files": 0,
+      "stale_allocated_bytes": 0,
+      "unknown_activity_files": 0,
+      "newest_activity_age_days": 60,
+      "priority_score": 895483904,
+      "has_unscanned_descendants": false,
+      "cleanup": {
+        "category": "dev_artifact",
+        "tier": "clean_first",
+        "guidance": "npm download cache. Run `npm cache clean --force`."
+      }
+    }
+  ],
+  "skipped": {
+    "excluded": 0,
+    "symlinks": 0,
+    "other_volumes": 0,
+    "special_entries": 0,
+    "hard_link_aliases": 0
+  },
+  "errors": [],
+  "estimate_caveat": "Activity timestamps are hints, not proof of disuse. Allocated bytes are an unverified estimate, not guaranteed savings (APFS clones, snapshots, and cloud-managed files may retain storage)."
+}
