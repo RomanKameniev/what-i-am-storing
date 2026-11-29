@@ -1,7 +1,97 @@
 use super::{html, search, stat, table_end, table_start, template};
 use crate::format::{count, delta, size};
-use crate::history::{Entry, History};
+use crate::history::{Entry, History, INDEX_FILE};
+use crate::scan::{Report, ScanStatus};
 use std::io::{self, Write};
+
+fn report_link(out: &mut impl Write, entry: &Entry, label: &str) -> io::Result<()> {
+    let name = &entry.report_file;
+    if name.strip_suffix(".html").is_some_and(|stem| {
+        !stem.is_empty()
+            && stem
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    }) {
+        write!(out, "<a href=\"{name}\">{}</a>", html(label))
+    } else {
+        write!(out, "{} (report link unavailable)", html(label))
+    }
+}
+
+pub(super) fn saved_progress(
+    out: &mut impl Write,
+    report: &Report,
+    history: &History,
+) -> io::Result<()> {
+    write!(
+        out,
+        "<section class=\"scan-notes\" aria-labelledby=\"scan-change\"><h2 id=\"scan-change\">Change since previous saved scan</h2><p><a href=\"{INDEX_FILE}\">All saved scans and cleanup progress</a></p>"
+    )?;
+    if !history.unreadable_lines.is_empty() {
+        write!(
+            out,
+            "<p class=\"caution\">Some history lines could not be read; only readable scans are considered.</p>"
+        )?;
+    }
+    let Some(previous) = history.latest_for(&report.root.path) else {
+        return writeln!(
+            out,
+            "<p>No previous saved scan of this folder.</p></section>"
+        );
+    };
+    write!(out, "<p>Compared with the ")?;
+    report_link(
+        out,
+        previous,
+        &format!(
+            "previous saved scan on {}",
+            previous.recorded_at.replace('T', " ").replace('Z', " UTC")
+        ),
+    )?;
+    write!(out, " of this folder.</p>")?;
+    if !matches!(report.scan_status, ScanStatus::Complete) || previous.scan_status != "complete" {
+        return writeln!(
+            out,
+            "<p class=\"caution\">Both scans must be complete to show a change.</p></section>"
+        );
+    }
+    match &previous.scope_exclusions {
+        Some(exclusions) if *exclusions != report.scope_exclusions => write!(
+            out,
+            "<p class=\"caution\">These scans used different exclusion rules, so some of the difference may be due to scan coverage.</p>"
+        )?,
+        None => write!(
+            out,
+            "<p class=\"caution\">The previous scan did not record its exclusion rules. Use the same exclusions in both scans for a like-for-like comparison.</p>"
+        )?,
+        _ => {}
+    }
+    write!(out, "<ul>")?;
+    for (label, before, now) in [
+        (
+            "On disk",
+            previous.allocated_bytes,
+            report.totals.allocated_bytes,
+        ),
+        (
+            "Clean first",
+            previous.clean_first_bytes,
+            report.cleanup_candidate_bytes,
+        ),
+    ] {
+        write!(
+            out,
+            "<li><strong>{label}: {}</strong> ({} before; {} now)</li>",
+            delta(now, Some(before)),
+            size(before),
+            size(now)
+        )?;
+    }
+    writeln!(
+        out,
+        "</ul><p class=\"muted\">These are changes in scanned totals, not confirmed space freed on the volume. Items moved to Trash may still occupy space.</p></section>"
+    )
+}
 
 fn change_cell(current: u128, previous: Option<u128>) -> String {
     let text = delta(current, previous);
@@ -44,7 +134,7 @@ fn progress(out: &mut impl Write, latest: &Entry, previous: Option<&Entry>) -> i
         "progress",
         "Progress by kind",
         &format!(
-            "Latest scan of {} compared with {}. Negative change means space was freed.",
+            "Latest scan of {} compared with {}. Negative change means less data was scanned, not confirmed free space.",
             latest.root,
             previous.map_or("nothing (first scan)".into(), |p| format!(
                 "the scan on {}",
@@ -185,7 +275,7 @@ pub fn write_index(out: &mut impl Write, history: &History) -> io::Result<()> {
         run_details(out, entry)?;
         write!(
             out,
-            "<td class=\"path\">{}</td><td>{}</td><td class=\"number\">{}</td>{}<td class=\"number\">{}</td>{}<td><a href=\"{}\">Open report</a></td></tr>",
+            "<td class=\"path\">{}</td><td>{}</td><td class=\"number\">{}</td>{}<td class=\"number\">{}</td>{}<td>",
             html(&entry.root),
             html(&entry.scan_status),
             size(entry.allocated_bytes),
@@ -194,9 +284,10 @@ pub fn write_index(out: &mut impl Write, history: &History) -> io::Result<()> {
             change_cell(
                 entry.clean_first_bytes,
                 previous.map(|p| p.clean_first_bytes)
-            ),
-            html(&entry.report_file)
+            )
         )?;
+        report_link(out, entry, "Open report")?;
+        write!(out, "</td></tr>")?;
     }
     table_end(out, !history.entries.is_empty())?;
     write!(

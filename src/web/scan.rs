@@ -3,6 +3,7 @@ use super::{
     template,
 };
 use crate::format::{count, last_active, order, relative_path, size};
+use crate::history::History;
 use crate::scan::{CandidateGroup, CandidateRow, Report};
 use std::io::{self, Write};
 
@@ -100,13 +101,20 @@ fn html_candidates(out: &mut impl Write, report: &Report, rows: &[CandidateRow])
     table_end(out, !rows.is_empty())
 }
 
-pub fn write_html(out: &mut impl Write, report: &Report) -> io::Result<()> {
+pub fn write_html(
+    out: &mut impl Write,
+    report: &Report,
+    history: Option<&History>,
+) -> io::Result<()> {
     html_header(
         out,
         "Your storage at a glance",
         &report.root,
         report.scan_status,
     )?;
+    if let Some(history) = history {
+        super::history::saved_progress(out, report, history)?;
+    }
     write!(out, "<section class=\"stats\" aria-label=\"Scan summary\">")?;
     stat(
         out,

@@ -192,11 +192,17 @@ reports/
   index.html                      # progress dashboard linking every report
 ```
 
+Each saved HTML report links to the history dashboard and the previous saved
+scan of the **same folder**. When both scans are complete, it shows before
+and after totals and the change for on-disk and clean-first bytes. Use the
+same exclusion rules before and after cleanup. The report flags changed or
+unrecorded rules; scanned differences are not proof of space freed on the
+volume, and moving files to Trash may not free space.
+
 `history.jsonl` stores only a summary per scan (entry schema v1): time, root,
 scan status, report file name, on-disk/stale/clean-first totals, sizes per
-cleanup kind, and up to 10 top clean-first locations with paths. Change is
-always computed against the previous saved scan of the **same folder**, so
-different roots are tracked separately. `history` prints the runs as a table
+cleanup kind, and up to 10 top clean-first locations with paths. New entries
+also record scan exclusions. `history` prints the runs as a table
 (`--output json|html`, `--limit N`); unreadable log lines are skipped with a
 warning and exit code 1, never silently dropped.
 

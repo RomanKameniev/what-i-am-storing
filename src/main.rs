@@ -170,12 +170,13 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
             match output {
                 Output::Text => text::write_text(&mut stdout, &scan, cli.details)?,
                 Output::Json => write_json(&mut stdout, &scan)?,
-                Output::Html => web::write_html(&mut stdout, &scan)?,
+                Output::Html => web::write_html(&mut stdout, &scan, None)?,
             }
             if save {
+                let earlier = history::load(&reports_dir)?;
                 let (path, _) = history::save(&reports_dir, &scan, |file| {
                     let mut out = io::BufWriter::new(file);
-                    web::write_html(&mut out, &scan)?;
+                    web::write_html(&mut out, &scan, Some(&earlier))?;
                     out.flush()
                 })?;
                 let index = refresh_index(&reports_dir)?;

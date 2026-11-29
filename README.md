@@ -28,7 +28,7 @@ Trash after preview and approval.
 | 🏷️ **Priority ranking** | Orders everything by cleanup tier, then by size × age, so the safest big wins come first. |
 | 📂 **Readable breakdown** | Compact tables per folder depth with file, subfolder and stale counts. No walls of paths. |
 | 🌐 **Offline HTML dashboard** | One self-contained page with search, sorting and expandable details. No server, no network. |
-| 📈 **Progress history** | `--save` keeps every report plus a small log, so you can see how much space you freed. |
+| 📈 **Progress history** | `--save` keeps each report and shows how scanned space changed since the previous saved scan of that folder. |
 | ☁️ **Cloud discovery** | Finds local iCloud, Google Drive, Dropbox, OneDrive, Box and pCloud folders. |
 | 🔒 **Read-only scans** | Scanning and reports never move, delete or upload anything, and never open file contents. Cleanup is a separate, explicitly approved command. |
 | 🤖 **Agent-friendly** | Versioned JSON and a [local, read-only MCP server](SETUP.md#connect-a-local-mcp-client). |

@@ -3,7 +3,7 @@ use crate::ranking::{
     priority_score,
 };
 use clap::{Args, ValueEnum};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, Metadata};
@@ -85,6 +85,8 @@ impl ScanStatus {
 pub struct Report {
     schema_version: u32,
     pub root: ReportPath,
+    #[serde(skip)]
+    pub scope_exclusions: Vec<ReportPath>,
     pub scan_status: ScanStatus,
     pub file_sort: Sort,
     pub stale_days: u64,
@@ -105,7 +107,7 @@ pub struct Report {
     pub estimate_caveat: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ReportPath {
     pub path: String,
     pub name: String,
@@ -368,7 +370,9 @@ pub fn scan(
         }
     }
 
-    Ok(inventory.report(&root, options, cancelled))
+    let mut exclusions: Vec<_> = exclusions.into_iter().collect();
+    exclusions.sort_unstable();
+    Ok(inventory.report(&root, options, &exclusions, cancelled))
 }
 
 fn validate_exclusion(path: &Path) -> io::Result<PathBuf> {
@@ -529,6 +533,7 @@ impl Inventory {
         mut self,
         root: &Path,
         options: &ScanOptions,
+        exclusions: &[PathBuf],
         cancelled: impl Fn() -> bool,
     ) -> Report {
         if cancelled() {
@@ -688,6 +693,10 @@ impl Inventory {
         Report {
             schema_version: 3,
             root: root.into(),
+            scope_exclusions: exclusions
+                .iter()
+                .map(|path| path.as_path().into())
+                .collect(),
             scan_status: if cancelled() {
                 ScanStatus::Cancelled
             } else if self.errors.is_empty() {

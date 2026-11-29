@@ -12,13 +12,19 @@ fn run(args: &[&std::ffi::OsStr]) -> Output {
 }
 
 fn save_scan(root: &Path, reports: &Path) -> Output {
-    run(&[
+    save_scan_with(root, reports, &[])
+}
+
+fn save_scan_with(root: &Path, reports: &Path, args: &[&std::ffi::OsStr]) -> Output {
+    let mut command = vec![
         "scan".as_ref(),
         root.as_os_str(),
         "--save".as_ref(),
         "--reports-dir".as_ref(),
         reports.as_os_str(),
-    ])
+    ];
+    command.extend_from_slice(args);
+    run(&command)
 }
 
 fn history(reports: &Path, output: &str) -> Output {
@@ -92,6 +98,18 @@ fn saved_scans_keep_html_reports_next_to_a_history_log_and_show_progress() {
             .any(|p| **p == entries[1]["report_file"].as_str().unwrap())
     );
 
+    let first_page = entries[0]["report_file"].as_str().unwrap();
+    let first_report = fs::read_to_string(reports.join(first_page)).unwrap();
+    assert!(first_report.contains("No previous saved scan of this folder"));
+    let latest_report =
+        fs::read_to_string(reports.join(entries[1]["report_file"].as_str().unwrap())).unwrap();
+    assert!(latest_report.contains("Change since previous saved scan"));
+    assert!(latest_report.contains(&format!("href=\"{first_page}\"")));
+    assert!(latest_report.contains("href=\"index.html\""));
+    assert_eq!(latest_report.matches("-64.0 KiB").count(), 2);
+    assert!(latest_report.contains("not confirmed space freed on the volume"));
+    assert!(!latest_report.contains("different exclusion rules"));
+
     let index = fs::read_to_string(reports.join("index.html")).unwrap();
     for page in &saved {
         assert!(index.contains(&format!("href=\"{page}\"")));
@@ -107,6 +125,67 @@ fn saved_scans_keep_html_reports_next_to_a_history_log_and_show_progress() {
 
     let json: Value = serde_json::from_slice(&history(&reports, "json").stdout).unwrap();
     assert_eq!(json["entries"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn saved_report_selects_the_same_root_and_flags_different_exclusion_rules() {
+    let root = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let reports = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("first")).unwrap();
+    fs::create_dir(root.path().join("second")).unwrap();
+    let first = save_scan_with(
+        root.path(),
+        reports.path(),
+        &["--exclude".as_ref(), "first".as_ref()],
+    );
+    assert!(first.status.success(), "{first:?}");
+    assert!(save_scan(other.path(), reports.path()).status.success());
+
+    fs::write(root.path().join("new.txt"), vec![1; 65_536]).unwrap();
+    let latest = save_scan_with(
+        root.path(),
+        reports.path(),
+        &["--exclude".as_ref(), "second".as_ref()],
+    );
+    assert!(latest.status.success(), "{latest:?}");
+    let log: Value = serde_json::from_slice(&history(reports.path(), "json").stdout).unwrap();
+    let entries = log["entries"].as_array().unwrap();
+    let first_page = entries[0]["report_file"].as_str().unwrap();
+    let other_page = entries[1]["report_file"].as_str().unwrap();
+    let html = fs::read_to_string(
+        reports
+            .path()
+            .join(entries[2]["report_file"].as_str().unwrap()),
+    )
+    .unwrap();
+    assert!(html.contains(&format!("href=\"{first_page}\"")));
+    assert!(!html.contains(&format!("href=\"{other_page}\"")));
+    assert!(html.contains("+64.0 KiB"));
+    assert!(html.contains("different exclusion rules"));
+}
+
+#[test]
+fn saved_report_does_not_show_a_delta_against_an_incomplete_scan() {
+    let root = tempfile::tempdir().unwrap();
+    let reports = tempfile::tempdir().unwrap();
+    assert!(save_scan(root.path(), reports.path()).status.success());
+    let log_path = reports.path().join("history.jsonl");
+    let mut entry: Value = serde_json::from_str(&fs::read_to_string(&log_path).unwrap()).unwrap();
+    entry["scan_status"] = "partial".into();
+    fs::write(&log_path, format!("{entry}\n")).unwrap();
+    fs::write(root.path().join("new.txt"), vec![1; 65_536]).unwrap();
+    assert!(save_scan(root.path(), reports.path()).status.success());
+
+    let log: Value = serde_json::from_slice(&history(reports.path(), "json").stdout).unwrap();
+    let html = fs::read_to_string(
+        reports
+            .path()
+            .join(log["entries"][1]["report_file"].as_str().unwrap()),
+    )
+    .unwrap();
+    assert!(html.contains("Both scans must be complete"));
+    assert!(!html.contains("+64.0 KiB"));
 }
 
 #[test]

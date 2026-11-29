@@ -1,5 +1,5 @@
 use crate::ranking::CleanupTier;
-use crate::scan::Report;
+use crate::scan::{Report, ReportPath};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
@@ -21,6 +21,8 @@ pub struct Entry {
     pub report_file: String,
     pub allocated_bytes: u128,
     pub distinct_files: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope_exclusions: Option<Vec<ReportPath>>,
     pub stale_allocated_bytes: u128,
     pub clean_first_bytes: u128,
     pub clean_first_files: usize,
@@ -53,12 +55,16 @@ pub struct History {
 impl History {
     /// The most recent earlier entry for the same scan root.
     pub fn previous(&self, index: usize) -> Option<&Entry> {
-        let root = &self.entries[index].root;
-        self.entries[..index]
-            .iter()
-            .rev()
-            .find(|entry| entry.root == *root)
+        latest_for(&self.entries[..index], &self.entries[index].root)
     }
+
+    pub fn latest_for(&self, root: &str) -> Option<&Entry> {
+        latest_for(&self.entries, root)
+    }
+}
+
+fn latest_for<'a>(entries: &'a [Entry], root: &str) -> Option<&'a Entry> {
+    entries.iter().rev().find(|entry| entry.root == root)
 }
 
 /// UTC timestamp without a date-time dependency (Howard Hinnant's civil-from-days).
@@ -155,6 +161,7 @@ pub fn save(
             .into_owned(),
         allocated_bytes: report.totals.allocated_bytes,
         distinct_files: report.totals.distinct_files,
+        scope_exclusions: Some(report.scope_exclusions.clone()),
         stale_allocated_bytes: report.totals.stale_allocated_bytes,
         clean_first_bytes: report.cleanup_candidate_bytes,
         clean_first_files: report.cleanup_candidate_files,
