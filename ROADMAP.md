@@ -123,7 +123,7 @@ Work:
 - Aggregate folder sizes without counting the same hard-linked file repeatedly
   within a report scope. Show why clone/snapshot savings remain uncertain.
 - Use the deterministic cleanup-tier then space-and-age ordering documented in
-  the README (user decision: developer and cache data ranks first). Keep
+  docs/USAGE.md (user decision: developer and cache data ranks first). Keep
   protected candidates out of future action eligibility regardless of rank.
 - Future: the dashboard's per-kind cleanup buttons should run the owning tool's
   command (for example `npm cache clean`, `docker builder prune`) only after

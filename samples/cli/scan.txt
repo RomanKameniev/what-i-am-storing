@@ -87,5 +87,5 @@ Review tier: 1 = clean first (regenerable dev/cache), 2 = use dev tools, 3 = rev
 Age is a filesystem hint, not a last-used date. Stale size is NOT safe-to-delete space.
 Rows are ordered by cleanup tier first (1 = regenerable developer/cache data, 2 = tool-managed developer data, 3 = review, 4 = keep/careful), then by priority = allocated bytes x (1 + activity age in days, capped at 365). Unknown age scores 0. Folder scores sum distinct file scores. Priority is not permission to delete.
 Activity timestamps are hints, not proof of disuse. Allocated bytes are an unverified estimate, not guaranteed savings (APFS clones, snapshots, and cloud-managed files may retain storage).
-Saved report: reports/2026-11-29-14-24-35-demo-home.html
+Saved report: reports/2026-11-29-14-45-09-demo-home.html
 History: reports/index.html

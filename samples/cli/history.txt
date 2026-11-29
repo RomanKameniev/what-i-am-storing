@@ -1,7 +1,7 @@
 Scan history (2/2 runs, oldest first; change is against the previous scan of the same folder)
 |   # | When (UTC)       | Folder                       | Status    |    On disk |      Change | Clean first |      Change |
 +-----+------------------+------------------------------+-----------+------------+-------------+-------------+-------------+
-|   1 | 2026-11-29 14:24 | /private/tmp/demo-home       | complete  |  275.0 MiB |  first scan |   194.0 MiB |  first scan |
-|   2 | 2026-11-29 14:24 | /private/tmp/demo-home       | complete  |  216.0 MiB |   -59.0 MiB |   135.0 MiB |   -59.0 MiB |
+|   1 | 2026-11-29 14:45 | /private/tmp/demo-home       | complete  |  275.0 MiB |  first scan |   194.0 MiB |  first scan |
+|   2 | 2026-11-29 14:45 | /private/tmp/demo-home       | complete  |  216.0 MiB |   -59.0 MiB |   135.0 MiB |   -59.0 MiB |
 
-Latest report: 2026-11-29-14-24-35-demo-home.html
+Latest report: 2026-11-29-14-45-09-demo-home.html

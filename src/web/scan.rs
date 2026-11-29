@@ -11,7 +11,7 @@ fn html_groups(out: &mut impl Write, groups: &[CandidateGroup]) -> io::Result<()
         out,
         "groups",
         "Cleanup by kind",
-        "Each kind summed across non-overlapping locations. Tier 1 rebuilds or re-downloads; tier 2 should be removed with Xcode/Android tools.",
+        "Totals combine non-overlapping locations. Expand a kind for cleanup guidance.",
         &[
             "Scan #",
             "Kind / how to clean",
@@ -51,7 +51,7 @@ fn html_candidates(out: &mut impl Write, report: &Report, rows: &[CandidateRow])
         "candidates",
         "Top cleanup locations",
         &format!(
-            "{} of {} developer and cache locations, clean-first tier on top. Locations never overlap, so their sizes can be added. Expand a location for its full path and how to clean it.",
+            "{} of {} detected locations, with clean-first items on top. Locations do not overlap; expand one for its path and cleanup guidance.",
             rows.len(),
             count(report.matching_candidates)
         ),
@@ -134,7 +134,7 @@ pub fn write_html(out: &mut impl Write, report: &Report) -> io::Result<()> {
         "Potentially stale",
         &size(report.totals.stale_allocated_bytes),
         &format!(
-            "{} files with age {}+ days; not approved for deletion",
+            "{} files aged {}+ days",
             count(report.totals.stale_files),
             report.stale_days
         ),
@@ -147,7 +147,7 @@ pub fn write_html(out: &mut impl Write, report: &Report) -> io::Result<()> {
     )?;
     write!(
         out,
-        "</section><p class=\"muted\">Scan order: {}. Totals cover the scanned scope, not just the included rows. Increase --limit to include more rows. Search and sorting only use this exported subset.</p>",
+        "</section><p class=\"muted\">Ranked by {}. Totals cover the full scan; tables show the exported subset. Raise --limit to include more rows.</p>",
         order(report.file_sort)
     )?;
     let skipped = &report.skipped;
@@ -165,7 +165,7 @@ pub fn write_html(out: &mut impl Write, report: &Report) -> io::Result<()> {
     search(out)?;
     write!(
         out,
-        "<section class=\"cleanup\" aria-labelledby=\"cleanup-title\"><h2 id=\"cleanup-title\">Clean first: developer &amp; cache data</h2><p class=\"muted\">node_modules, Docker, Xcode/Gradle/Rust build output and package or app caches are ranked ahead of everything else: they rebuild or re-download. Quit the owning app or tool first.</p>"
+        "<section class=\"cleanup\" aria-labelledby=\"cleanup-title\"><h2 id=\"cleanup-title\">Clean first: developer &amp; cache data</h2><p class=\"muted\">Expand a kind or location for cleanup guidance. Quit its owning app or tool first.</p>"
     )?;
     if report.cleanup_groups.is_empty() {
         write!(
@@ -181,7 +181,7 @@ pub fn write_html(out: &mut impl Write, report: &Report) -> io::Result<()> {
         "folders",
         "Folders",
         &format!(
-            "{} of {} depth-matched folders. Nested totals overlap; do not sum these rows. Expand a name for its full path and warning.",
+            "{} of {} folders at the selected depth. Nested totals overlap; expand a name for its path and warning.",
             report.folders.len(),
             count(report.matching_folders)
         ),
@@ -238,7 +238,7 @@ pub fn write_html(out: &mut impl Write, report: &Report) -> io::Result<()> {
         "files",
         "Files",
         &format!(
-            "{} of {} matching files. Expand a name for its full path and warning. Age is not proof of disuse.",
+            "{} of {} matching files. Expand a name for its path and cleanup guidance.",
             report.files.len(),
             count(report.matching_files)
         ),

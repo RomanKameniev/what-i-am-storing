@@ -122,7 +122,9 @@
       if (!row.hidden) visible += 1;
     }
     view.body.replaceChildren(...rows);
-    view.section.querySelector(".row-count").textContent = `${visible} of ${rows.length} included rows`;
+    const rowCount = view.section.querySelector(".row-count");
+    rowCount.textContent = `${visible} of ${rows.length} included rows`;
+    rowCount.hidden = !query;
     const emptyState = view.section.querySelector(".empty-state");
     emptyState.textContent = query ? "No rows match your search." : "No included rows to show.";
     emptyState.hidden = visible !== 0;
