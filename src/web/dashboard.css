@@ -6,6 +6,15 @@ form label { margin-top: 12px; }
 .candidate label { min-width: 0; flex: 1; }
 .candidate code { display: block; }
 .candidate small { min-width: 0; }
+.candidate .suggest-root { flex: 0 0 auto; align-self: center; }
+@media (max-width: 600px) { .candidate { flex-wrap: wrap; } .candidate .suggest-root { margin-left: 32px; } }
+.candidate small { display: block; }
+.candidate .guidance { margin-top: 4px; font-style: italic; }
+.candidate-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 8px 0; }
+.candidate-tools label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.candidate-tools select { min-height: 36px; }
+#candidates { max-height: 70vh; overflow-y: auto; padding-right: 4px; }
+#candidate-summary { margin: 4px 0 8px; }
 #preview-title:focus, #outcome-title:focus { outline: 3px solid var(--accent); outline-offset: 3px; }
 #expected-confirmation { overflow-wrap: anywhere; }
 #preview-items li, #outcomes li { margin: 14px 0; overflow-wrap: anywhere; }

@@ -173,7 +173,7 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
             dashboard::serve(
                 dashboard::Options {
                     root,
-                    scan: options,
+                    scan: options.with_all_candidates(),
                     reports_dir,
                     port,
                     enable_cleanup,

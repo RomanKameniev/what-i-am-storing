@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 const MAX_BODY: usize = 16_384;
-const MAX_SELECTION: usize = 20;
+const MAX_SELECTION: usize = 200;
+/// The preview's batch ID is checked separately, so the typed approval only has to be deliberate.
+const TRASH_CONFIRMATION: &str = "TRASH";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 
 type ScanResult = io::Result<(Report, history::History)>;
@@ -399,16 +401,30 @@ impl Dashboard {
             web::write_html(&mut content, report, self.baseline.as_ref())?;
             for (id, row) in report.cleanup_candidates.iter().enumerate() {
                 let path = cleanup::report_path(&row.path)?;
-                let root = roots
-                    .iter()
-                    .filter(|root| path != **root && path.starts_with(root))
-                    .max_by_key(|root| root.components().count());
-                let reason = candidate_reason(report, id, root.map(PathBuf::as_path));
+                let root = action_root(&roots, &path);
+                let reason = candidate_reason(report, id, &path, root.map(PathBuf::as_path));
+                let suggestion = if reason != Some(NEEDS_ROOT) {
+                    None
+                } else if let Some(parent) = path.parent().filter(|parent| {
+                    parent.starts_with(&self.options.root)
+                        && cleanup::dashboard_root_allowed(parent)
+                }) {
+                    Some((parent, "parent"))
+                } else if cleanup::dashboard_root_allowed(&path) {
+                    Some((path.as_path(), "exact"))
+                } else {
+                    None
+                };
                 candidates.push(json!({
                     "id": id,
                     "path": row.path,
+                    "kind": row.kind,
+                    "guidance": row.cleanup.guidance,
                     "allocated_size": format::size(row.totals.allocated_bytes),
+                    "allocated_bytes": row.totals.allocated_bytes,
                     "action_root": root.map(|root| ReportPath::from(root.as_path())),
+                    "suggested_root": suggestion.map(|(root, _)| ReportPath::from(root)),
+                    "suggestion": suggestion.map(|(_, kind)| kind),
                     "disabled_reason": reason,
                 }));
             }
@@ -592,7 +608,7 @@ impl Dashboard {
         if selection.candidate_ids.is_empty() || selection.candidate_ids.len() > MAX_SELECTION {
             return Err(ApiError::new(
                 400,
-                "select between 1 and 20 exact cleanup folders",
+                format!("select between 1 and {MAX_SELECTION} exact cleanup folders"),
             ));
         }
         self.batch = None;
@@ -605,11 +621,8 @@ impl Dashboard {
                 .get(id)
                 .ok_or_else(|| ApiError::new(400, "unknown candidate in this scan"))?;
             let path = cleanup::report_path(&row.path)?;
-            let root = roots
-                .iter()
-                .filter(|root| path != **root && path.starts_with(root))
-                .max_by_key(|root| root.components().count());
-            if let Some(reason) = candidate_reason(report, id, root.map(PathBuf::as_path)) {
+            let root = action_root(&roots, &path);
+            if let Some(reason) = candidate_reason(report, id, &path, root.map(PathBuf::as_path)) {
                 return Err(ApiError::new(400, reason));
             }
             if selected
@@ -624,9 +637,28 @@ impl Dashboard {
             selected.push((root.expect("eligible root").clone(), path));
         }
         let mut items = Vec::new();
+        let mut skipped = Vec::new();
         for (root, path) in selected {
-            let relative = path.strip_prefix(&root).expect("candidate below root");
-            items.push(cleanup::dashboard_plan(&root, relative).map_err(ApiError::cleanup)?);
+            let planned = if root == path {
+                cleanup::dashboard_plan_exact(&path)
+            } else {
+                let relative = path.strip_prefix(&root).expect("candidate below root");
+                cleanup::dashboard_plan(&root, relative)
+            };
+            match planned {
+                Ok(item) => items.push(item),
+                Err(error) => skipped.push(json!({
+                    "path": ReportPath::from(path.as_path()),
+                    "message": error.to_string(),
+                })),
+            }
+        }
+        if items.is_empty() {
+            let message = skipped[0]["message"].as_str().unwrap_or_default();
+            return Err(ApiError::new(
+                400,
+                format!("no selected folder passed the safety checks: {message}"),
+            ));
         }
         let batch = Batch {
             id: cleanup::random_id()?,
@@ -634,7 +666,8 @@ impl Dashboard {
         };
         let response = json!({
             "batch_id": batch.id,
-            "confirmation": format!("TRASH {}", batch.id),
+            "skipped": skipped,
+            "confirmation": TRASH_CONFIRMATION,
             "items": batch.items.iter().map(|item| json!({
                 "id": item.id,
                 "path": item.path,
@@ -678,7 +711,7 @@ impl Dashboard {
     ) -> Result<Value, ApiError> {
         self.require_cleanup()?;
         self.require_batch(&approval.batch_id)?;
-        if approval.confirmation != format!("TRASH {}", approval.batch_id) {
+        if approval.confirmation != TRASH_CONFIRMATION {
             return Err(ApiError::new(
                 400,
                 "type the exact confirmation shown in this preview",
@@ -705,7 +738,19 @@ impl Dashboard {
     }
 }
 
-fn candidate_reason(report: &Report, id: usize, root: Option<&Path>) -> Option<&'static str> {
+fn action_root<'a>(roots: &'a [PathBuf], path: &Path) -> Option<&'a PathBuf> {
+    roots
+        .iter()
+        .filter(|root| path.starts_with(root))
+        .max_by_key(|root| root.components().count())
+}
+
+fn candidate_reason(
+    report: &Report,
+    id: usize,
+    path: &Path,
+    root: Option<&Path>,
+) -> Option<&'static str> {
     let row = &report.cleanup_candidates[id];
     if !matches!(report.scan_status, ScanStatus::Complete) {
         return Some("Cleanup requires a complete scan; resolve scan errors first.");
@@ -715,14 +760,22 @@ fn candidate_reason(report: &Report, id: usize, root: Option<&Path>) -> Option<&
     {
         return Some("This is not a supported cache/build cleanup folder.");
     }
+    if cleanup::dashboard_tool_managed(path) {
+        return Some(
+            "Managed by its own tool inside protected app data; use its cleanup command instead of Trash.",
+        );
+    }
     if row.totals.has_unscanned_descendants {
         return Some("This folder has excluded or unscanned descendants.");
     }
     if root.is_none() {
-        return Some("Approve a bounded parent action root before selecting this folder.");
+        return Some(NEEDS_ROOT);
     }
     None
 }
+
+const NEEDS_ROOT: &str =
+    "Approve a cleanup root containing this folder (or the folder itself) first.";
 
 #[cfg(test)]
 mod tests {
@@ -767,7 +820,7 @@ mod tests {
         };
         let approval = || Approval {
             batch_id: id.into(),
-            confirmation: format!("TRASH {id}"),
+            confirmation: TRASH_CONFIRMATION.into(),
         };
         let mut calls = Vec::new();
         let result = dashboard

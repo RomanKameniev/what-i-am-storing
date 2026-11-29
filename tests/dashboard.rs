@@ -19,7 +19,12 @@ impl Dashboard {
     fn start_with(root: &Path, reports: &Path, home: &Path, cleanup: bool, args: &[&str]) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_what-i-am-storing"));
         command
-            .args(["serve", "--port", "0", "--limit", "100"])
+            .args(["serve", "--port", "0"])
+            .args(if args.contains(&"--limit") {
+                &[][..]
+            } else {
+                &["--limit", "100"][..]
+            })
             .arg(root)
             .arg("--reports-dir")
             .arg(reports)
@@ -254,6 +259,30 @@ fn dashboard_requires_session_authentication_and_same_origin_requests() {
 }
 
 #[test]
+fn dashboard_suggests_an_approvable_parent_root_for_locked_candidates() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("project");
+    let home = parent.path().join("home");
+    std::fs::create_dir_all(root.join("app/node_modules/pkg")).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    std::fs::write(root.join("app/node_modules/pkg/index.js"), b"one").unwrap();
+    let dashboard = Dashboard::start(&root, &parent.path().join("reports"), &home, true);
+    let locked = &dashboard.scan()["candidates"][0];
+    assert!(locked["disabled_reason"].is_string(), "{locked}");
+    let suggested = locked["suggested_root"]["path"].as_str().unwrap();
+    assert!(suggested.ends_with("app"), "{locked}");
+    let (status, state) = dashboard.request(
+        "POST",
+        "/api/allow-root",
+        &json!({"path": suggested, "confirmation": "ALLOW"}),
+    );
+    assert_eq!(status, 200, "{state}");
+    let unlocked = &state["candidates"][0];
+    assert!(unlocked["disabled_reason"].is_null(), "{unlocked}");
+    assert!(unlocked["suggested_root"].is_null(), "{unlocked}");
+}
+
+#[test]
 fn dashboard_plans_only_exact_non_overlapping_candidates_from_the_current_scan() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("project");
@@ -324,9 +353,94 @@ fn dashboard_plans_only_exact_non_overlapping_candidates_from_the_current_scan()
     let (status, stale) = dashboard.request(
         "POST",
         "/api/apply",
-        &json!({"batch_id": plan["batch_id"], "confirmation": format!("TRASH {}", plan["batch_id"].as_str().unwrap())}),
+        &json!({"batch_id": plan["batch_id"], "confirmation": "TRASH"}),
     );
     assert_eq!(status, 409, "{stale}");
+}
+
+#[test]
+fn dashboard_approves_a_package_cache_directly_under_home_as_an_exact_root() {
+    let parent = tempfile::tempdir().unwrap();
+    let home = parent.path().join("home");
+    std::fs::create_dir_all(home.join(".npm/_cacache")).unwrap();
+    std::fs::write(home.join(".npm/_cacache/blob"), b"cached").unwrap();
+    let dashboard = Dashboard::start(&home, &parent.path().join("reports"), &home, true);
+    let scan = dashboard.scan();
+    let npm = scan["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|candidate| {
+            candidate["path"]["path"]
+                .as_str()
+                .unwrap()
+                .ends_with(".npm")
+        })
+        .unwrap_or_else(|| panic!("{scan}"))
+        .clone();
+    assert_eq!(npm["suggestion"], "exact", "{npm}");
+    let (status, state) = dashboard.request(
+        "POST",
+        "/api/allow-root",
+        &json!({"path": npm["suggested_root"]["path"], "confirmation": "ALLOW"}),
+    );
+    assert_eq!(status, 200, "{state}");
+    let (status, plan) = dashboard.request(
+        "POST",
+        "/api/plan",
+        &json!({"scan_id": scan["scan_id"], "candidate_ids": [npm["id"]]}),
+    );
+    assert_eq!(status, 200, "{plan}");
+    assert_eq!(plan["confirmation"], "TRASH");
+    assert_eq!(plan["items"][0]["file_count"], 1, "{plan}");
+    assert!(home.join(".npm/_cacache/blob").exists());
+}
+
+#[test]
+fn dashboard_lists_every_candidate_and_skips_unsafe_folders_without_failing_the_preview() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("project");
+    let home = parent.path().join("home");
+    std::fs::create_dir_all(root.join("a/node_modules/pkg")).unwrap();
+    std::fs::create_dir_all(root.join("b/node_modules/pkg")).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    std::fs::write(root.join("a/node_modules/pkg/index.js"), b"one").unwrap();
+    std::fs::write(root.join("shared.js"), b"linked").unwrap();
+    std::fs::hard_link(
+        root.join("shared.js"),
+        root.join("b/node_modules/pkg/index.js"),
+    )
+    .unwrap();
+    let dashboard = Dashboard::start_with(
+        &root,
+        &parent.path().join("reports"),
+        &home,
+        true,
+        &["--limit", "1"],
+    );
+    let (status, state) = dashboard.request(
+        "POST",
+        "/api/allow-root",
+        &json!({"path": root, "confirmation": "ALLOW"}),
+    );
+    assert_eq!(status, 200, "{state}");
+    let scan = dashboard.scan();
+    assert_eq!(scan["candidates"].as_array().unwrap().len(), 2, "{scan}");
+    let (status, plan) = dashboard.request(
+        "POST",
+        "/api/plan",
+        &json!({"scan_id": scan["scan_id"], "candidate_ids": [0, 1]}),
+    );
+    assert_eq!(status, 200, "{plan}");
+    assert_eq!(plan["items"].as_array().unwrap().len(), 1, "{plan}");
+    let skipped = plan["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{plan}");
+    assert!(
+        skipped[0]["path"]["path"]
+            .as_str()
+            .unwrap()
+            .contains("b/node_modules")
+    );
 }
 
 #[test]

@@ -348,10 +348,31 @@ fn build_plan_with_store(
     relative_item: &Path,
     store: &state::StateStore,
 ) -> io::Result<PlanInfo> {
+    build_checked_plan(root, store, |resolved| snapshot(resolved, relative_item))
+}
+
+/// Plans moving an allowlisted folder itself, e.g. a package store directly in the home folder.
+fn build_exact_plan_with_store(item: &Path, store: &state::StateStore) -> io::Result<PlanInfo> {
+    build_checked_plan(item, store, |resolved| {
+        let (Some(parent), Some(name)) = (resolved.parent(), resolved.file_name()) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "an exact cleanup folder needs a parent",
+            ));
+        };
+        snapshot(parent, Path::new(name))
+    })
+}
+
+fn build_checked_plan(
+    root: &Path,
+    store: &state::StateStore,
+    take_snapshot: impl Fn(&Path) -> io::Result<Preview>,
+) -> io::Result<PlanInfo> {
     let (resolved_root, root_metadata) = resolve_action_root(root)?;
     let initial_policy = store.load_policy()?;
     verify_allowed_root(&initial_policy, &resolved_root, &root_metadata)?;
-    let preview = snapshot(&resolved_root, relative_item)?;
+    let preview = take_snapshot(&resolved_root)?;
     let now = unix_seconds()?;
     prune_expired_plans(store, now)?;
 
@@ -537,6 +558,20 @@ pub(crate) fn report_path(path: &scan::ReportPath) -> io::Result<PathBuf> {
 
 pub(crate) fn dashboard_plan(root: &Path, item: &Path) -> io::Result<PlanInfo> {
     build_plan_with_store(root, item, &state::StateStore::from_home()?)
+}
+
+pub(crate) fn dashboard_plan_exact(item: &Path) -> io::Result<PlanInfo> {
+    build_exact_plan_with_store(item, &state::StateStore::from_home()?)
+}
+
+/// Whether `path` could be approved as a cleanup action root.
+pub(crate) fn dashboard_root_allowed(path: &Path) -> bool {
+    resolve_action_root(path).is_ok()
+}
+
+/// Recognized candidates inside protected locations must be cleaned with their own tool.
+pub(crate) fn dashboard_tool_managed(path: &Path) -> bool {
+    is_protected_category(cleanup_advice(path).category)
 }
 
 pub(crate) fn dashboard_apply(id: &str) -> io::Result<()> {
@@ -750,10 +785,21 @@ fn verify_plan_policy(
             "cleanup policy changed after this plan was created",
         ));
     }
+    let root_path = hex_encode(preview.root.as_os_str().as_bytes());
+    let target_path = hex_encode(preview.target.as_os_str().as_bytes());
+    let target = preview
+        .entries
+        .iter()
+        .find(|entry| entry.relative_path == preview.relative_item);
     if policy.allowed_roots.iter().any(|root| {
-        root.path_hex == hex_encode(preview.root.as_os_str().as_bytes())
+        (root.path_hex == root_path
             && root.device == preview.root_device
-            && root.inode == preview.root_inode
+            && root.inode == preview.root_inode)
+            || target.is_some_and(|target| {
+                root.path_hex == target_path
+                    && root.device == target.device
+                    && root.inode == target.inode
+            })
     }) {
         return Ok(());
     }

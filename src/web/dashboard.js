@@ -25,15 +25,29 @@ const api = async (path, body) => {
   return data;
 };
 
-const selection = () => Array.from(
-  element("candidates").querySelectorAll("input:checked"),
-  (input) => Number(input.value),
-);
+const MAX_SELECTION = 200;
+const chosen = new Set();
+
+const selection = () => [...chosen];
 
 const updateSelection = () => {
-  const count = selection().length;
-  element("selection-count").textContent = `${count} exact folder${count === 1 ? "" : "s"} selected (maximum 20).`;
-  element("preview").disabled = busy || count === 0 || count > 20;
+  const count = chosen.size;
+  const bytes = state ? state.candidates.filter((candidate) => chosen.has(candidate.id))
+    .reduce((sum, candidate) => sum + candidate.allocated_bytes, 0) : 0;
+  element("selection-count").textContent = `${count} exact folder${count === 1 ? "" : "s"} selected`
+    + `${count ? ` (${formatBytes(bytes)} on disk)` : ""}. Maximum ${MAX_SELECTION} per preview.`;
+  element("preview").disabled = busy || count === 0 || count > MAX_SELECTION;
+};
+
+const formatBytes = (bytes) => {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${units[unit]}`;
 };
 
 const clearPreview = () => {
@@ -53,7 +67,7 @@ const command = async (message, action) => {
   busy = true;
   element("error").hidden = true;
   element("status").textContent = message;
-  document.querySelectorAll("button, #candidates input").forEach((control) => {
+  document.querySelectorAll("button, select, #candidates input").forEach((control) => {
     control.disabled = true;
   });
   try {
@@ -62,7 +76,7 @@ const command = async (message, action) => {
     showError(error);
   } finally {
     busy = false;
-    document.querySelectorAll("button").forEach((control) => {
+    document.querySelectorAll("button, select").forEach((control) => {
       control.disabled = false;
     });
     element("candidates").querySelectorAll("input").forEach((control) => {
@@ -94,15 +108,50 @@ const renderState = (next) => {
     item.textContent = "None. Approve a bounded parent root before selecting a folder.";
     element("allowed-roots").append(item);
   }
-  element("candidates").replaceChildren();
   renderOutcomes(state.outcomes);
+  const eligible = new Set(state.candidates.filter((candidate) => !candidate.disabled_reason).map((candidate) => candidate.id));
+  for (const id of chosen) {
+    if (!eligible.has(id)) chosen.delete(id);
+  }
+  const kinds = new Map();
   for (const candidate of state.candidates) {
+    const kind = kinds.get(candidate.kind) || { count: 0, bytes: 0 };
+    kind.count += 1;
+    kind.bytes += candidate.allocated_bytes;
+    kinds.set(candidate.kind, kind);
+  }
+  const kindSelect = element("candidate-kind");
+  const previousKind = kindSelect.value;
+  kindSelect.replaceChildren(new Option(`All kinds (${state.candidates.length})`, ""));
+  for (const [kind, totals] of [...kinds].sort((a, b) => b[1].bytes - a[1].bytes)) {
+    kindSelect.append(new Option(`${kind} (${totals.count}, ${formatBytes(totals.bytes)})`, kind));
+  }
+  kindSelect.value = kinds.has(previousKind) ? previousKind : "";
+  renderCandidates();
+};
+
+const shownCandidates = () => {
+  const kind = element("candidate-kind").value;
+  const order = element("candidate-sort").value;
+  const shown = state.candidates.filter((candidate) => !kind || candidate.kind === kind);
+  const bySize = (a, b) => b.allocated_bytes - a.allocated_bytes;
+  return shown.sort(order === "path"
+    ? (a, b) => pathLabel(a.path).localeCompare(pathLabel(b.path))
+    : order === "kind" ? (a, b) => a.kind.localeCompare(b.kind) || bySize(a, b) : bySize);
+};
+
+const renderCandidates = () => {
+  element("candidates").replaceChildren();
+  if (!state) return;
+  const shown = shownCandidates();
+  for (const candidate of shown) {
     const row = document.createElement("div");
     row.className = "candidate";
     const input = document.createElement("input");
     input.type = "checkbox";
     input.id = `candidate-${candidate.id}`;
     input.value = candidate.id;
+    input.checked = chosen.has(candidate.id);
     input.dataset.disabled = candidate.disabled_reason ? "true" : "false";
     input.disabled = busy || Boolean(candidate.disabled_reason);
     const label = document.createElement("label");
@@ -110,16 +159,34 @@ const renderState = (next) => {
     const path = document.createElement("code");
     path.textContent = pathLabel(candidate.path);
     const detail = document.createElement("small");
-    detail.textContent = `${candidate.allocated_size} on disk. ${candidate.disabled_reason || "Eligible for preview; contents will be checked again."}`;
+    detail.textContent = `${candidate.allocated_size} on disk · ${candidate.kind}. ${candidate.disabled_reason || "Eligible for preview; contents will be checked again."}`;
     label.append(path, detail);
+    if (candidate.disabled_reason && !candidate.suggested_root) {
+      const guidance = document.createElement("small");
+      guidance.className = "guidance";
+      guidance.textContent = candidate.guidance;
+      label.append(guidance);
+    }
     row.append(input, label);
+    if (candidate.suggested_root && !candidate.suggested_root.path_bytes_hex) {
+      const exact = candidate.suggestion === "exact";
+      const suggest = document.createElement("button");
+      suggest.type = "button";
+      suggest.className = "suggest-root";
+      suggest.dataset.root = candidate.suggested_root.path;
+      suggest.textContent = exact ? "Approve this folder…" : "Approve parent folder…";
+      suggest.setAttribute("aria-label", `Approve ${exact ? "this exact folder" : "parent folder"} ${candidate.suggested_root.path} as a cleanup root`);
+      row.append(suggest);
+    }
     element("candidates").append(row);
   }
-  if (state.candidates.length === 0) {
-    const note = document.createElement("p");
-    note.textContent = "No cleanup candidates in the current exported scan. Re-scan or restart with a higher --limit to include more rows.";
-    element("candidates").append(note);
-  }
+  const blocked = state.candidates.filter((candidate) => candidate.suggested_root).length;
+  const eligible = state.candidates.filter((candidate) => !candidate.disabled_reason);
+  element("candidate-summary").textContent = state.candidates.length === 0
+    ? "No cleanup candidates in this scan."
+    : `Showing ${shown.length} of ${state.candidates.length} cleanup folders. `
+      + `${eligible.length} selectable (${formatBytes(eligible.reduce((sum, candidate) => sum + candidate.allocated_bytes, 0))}).`
+      + (blocked ? ` ${blocked} need an approved root: use "Approve parent folder…" or "Approve this folder…", then type ALLOW.` : "");
   updateSelection();
 };
 
@@ -191,7 +258,21 @@ const renderOutcomes = (outcomes) => {
   }
 };
 
-element("candidates").addEventListener("change", () => {
+element("candidates").addEventListener("click", (event) => {
+  const button = event.target.closest("button.suggest-root");
+  if (!button) return;
+  element("action-root").value = button.dataset.root;
+  element("allow-confirmation").value = "";
+  element("allow-root-details").open = true;
+  element("allow-root-details").scrollIntoView({ block: "center" });
+  element("allow-confirmation").focus();
+  element("status").textContent = "Folder filled in. Check it, type ALLOW and approve to unlock it (and folders inside it).";
+});
+
+element("candidates").addEventListener("change", (event) => {
+  const input = event.target;
+  if (input.checked) chosen.add(Number(input.value));
+  else chosen.delete(Number(input.value));
   const previousBatch = batch;
   clearPreview();
   updateSelection();
@@ -203,8 +284,37 @@ element("candidates").addEventListener("change", () => {
   }
 });
 
+const selectionChanged = () => {
+  const previousBatch = batch;
+  clearPreview();
+  renderCandidates();
+  if (previousBatch) {
+    command("Selection changed; cancelling the previous preview...", async () => {
+      await api("/api/cancel", { batch_id: previousBatch.batch_id, confirmation: "" });
+      element("status").textContent = "Selection changed. Create a fresh preview before approving cleanup.";
+    });
+  }
+};
+
+element("candidate-sort").addEventListener("change", renderCandidates);
+element("candidate-kind").addEventListener("change", renderCandidates);
+
+element("select-shown").addEventListener("click", () => {
+  for (const candidate of shownCandidates()) {
+    if (chosen.size >= MAX_SELECTION) break;
+    if (!candidate.disabled_reason) chosen.add(candidate.id);
+  }
+  selectionChanged();
+});
+
+element("clear-selection").addEventListener("click", () => {
+  chosen.clear();
+  selectionChanged();
+});
+
 element("rescan").addEventListener("click", () => command("Scanning and saving a new report. Large folders may take several minutes...", async () => {
   clearPreview();
+  chosen.clear();
   await api("/api/scan", {});
   await scanAndRender();
 }));
@@ -234,6 +344,13 @@ element("preview").addEventListener("click", () => command("Checking every selec
     item.append(path, details);
     element("preview-items").append(item);
   }
+  element("preview-skipped").replaceChildren(...batch.skipped.map((skip) => {
+    const item = document.createElement("li");
+    item.className = "caution";
+    item.textContent = `${pathLabel(skip.path)}: ${skip.message}`;
+    return item;
+  }));
+  element("preview-skipped-panel").hidden = batch.skipped.length === 0;
   element("expected-confirmation").textContent = batch.confirmation;
   element("preview-panel").hidden = false;
   element("preview-title").focus();
@@ -255,6 +372,7 @@ element("apply-form").addEventListener("submit", (event) => {
       confirmation: element("trash-confirmation").value,
     });
     clearPreview();
+    chosen.clear();
     renderOutcomes(result.outcomes);
     const failed = result.outcomes.some((outcome) => outcome.status !== "succeeded");
     element("outcome-panel").hidden = false;

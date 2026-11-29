@@ -39,9 +39,17 @@ pub struct ScanOptions {
     /// Maximum number of rows in each file and folder list.
     #[arg(long, default_value_t = DEFAULT_LIMIT)]
     limit: usize,
+    /// Keeps every cleanup candidate regardless of `limit` (used by the dashboard).
+    #[arg(skip)]
+    all_candidates: bool,
 }
 
 impl ScanOptions {
+    pub fn with_all_candidates(mut self) -> Self {
+        self.all_candidates = true;
+        self
+    }
+
     pub fn with_limit(limit: usize) -> Self {
         Self {
             exclude: Vec::new(),
@@ -51,6 +59,7 @@ impl ScanOptions {
             sort: Sort::Priority,
             folder_depth: None,
             limit,
+            all_candidates: false,
         }
     }
 }
@@ -766,7 +775,14 @@ impl Inventory {
             cleanup_candidate_files,
             matching_candidates: candidates.len(),
             cleanup_groups,
-            cleanup_candidates: candidates.into_iter().take(options.limit).collect(),
+            cleanup_candidates: candidates
+                .into_iter()
+                .take(if options.all_candidates {
+                    usize::MAX
+                } else {
+                    options.limit
+                })
+                .collect(),
             files: self
                 .files
                 .into_iter()

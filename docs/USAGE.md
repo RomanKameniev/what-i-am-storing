@@ -237,14 +237,30 @@ and retains it only for the browser session.
    inside the scan root, and type `ALLOW`. This uses the same persistent
    allowlist as the CLI. Whole-home, whole-volume and protected roots are refused.
    Existing approved roots are listed; revoke them with `cleanup revoke-root`.
-3. Select between 1 and 20 exact recognized cache/build folders. Full paths
-   are shown. Unsupported folders and excluded/unscanned subtrees are disabled;
-   a complete scan is required. The list covers only exported candidates;
-   increase `--limit` at startup to include more.
+   Candidate checkboxes stay disabled until an approved root contains them.
+   Each locked folder has an **Approve parent folder…** button that fills in
+   its parent folder and opens this form; you still review it and type `ALLOW`.
+   When the parent cannot be approved (for example `~/.npm` or `~/.gradle`
+   directly under home), the button reads **Approve this folder…** and
+   approves only that exact folder.
+3. Select up to 200 exact recognized cache/build folders. The dashboard
+   lists every cleanup candidate (not just `--limit`), sorted largest first
+   by default; sort by kind or path, filter by kind (for example only
+   `Node.js packages`), then use **Select all eligible shown** or **Clear
+   selection**. The selected total is shown. Unsupported folders and
+   excluded/unscanned subtrees are disabled; a complete scan is required.
+   Tool-managed stores inside protected app data, such as the pnpm store in
+   `~/Library/pnpm`, are never moved to Trash; the row shows the tool's own
+   cleanup command (`pnpm store prune`). The Folders table in the report can
+   show both `node_modules` and its packages as "Clean first"; that is
+   informational, and the cleanup list never contains nested duplicates.
 4. Click **Preview selected folders**. Each immutable plan shows its exact
-   path, counts, estimated bytes, destination and 15-minute expiry. Quit
+   path, counts, estimated bytes, destination and 15-minute expiry. Folders
+   that fail safety checks (hard links, symlinks, changed contents) are listed
+   under **Skipped by safety checks** and are not part of the plan; the rest
+   remain previewable. Large selections can take a while to snapshot. Quit
    owning apps first. No files are moved during preview.
-5. Type the displayed `TRASH BATCH_ID` confirmation and choose **Move
+5. Type `TRASH` and choose **Move
    previewed folders to Trash**. Approval covers only that session's current
    batch. The core rechecks each plan, filesystem identity, policy and subtree
    before acting. Outcomes are shown per folder, including partial failures.
