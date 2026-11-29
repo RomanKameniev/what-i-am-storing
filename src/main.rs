@@ -1,6 +1,7 @@
 mod cloud;
 mod format;
 mod history;
+mod mcp;
 mod ranking;
 mod scan;
 mod text;
@@ -60,6 +61,24 @@ enum Command {
         #[command(subcommand)]
         command: CloudCommand,
     },
+    /// Expose a read-only scan tool to local Model Context Protocol clients.
+    Mcp {
+        #[command(subcommand)]
+        command: McpCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Serve one configured scan root over standard input and output.
+    Serve {
+        /// Use standard input and output for MCP messages.
+        #[arg(long, required = true)]
+        stdio: bool,
+        /// Absolute path of the only folder the server may scan.
+        #[arg(long)]
+        root: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -95,8 +114,10 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let signal = Arc::clone(&cancelled);
-    ctrlc::set_handler(move || signal.store(true, Ordering::Relaxed))?;
+    if !matches!(cli.command, Command::Mcp { .. }) {
+        let signal = Arc::clone(&cancelled);
+        ctrlc::set_handler(move || signal.store(true, Ordering::Relaxed))?;
+    }
 
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     let status = match cli.command {
@@ -109,12 +130,17 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
         } => {
             let show_progress = io::stderr().is_terminal();
             let mut last_update = Instant::now();
-            let scan = scan::scan(&root, &options, &cancelled, |seen| {
-                if show_progress && last_update.elapsed() >= Duration::from_secs(1) {
-                    eprintln!("Scanning: {seen} entries examined");
-                    last_update = Instant::now();
-                }
-            })?;
+            let scan = scan::scan(
+                &root,
+                &options,
+                || cancelled.load(Ordering::Relaxed),
+                |seen| {
+                    if show_progress && last_update.elapsed() >= Duration::from_secs(1) {
+                        eprintln!("Scanning: {seen} entries examined");
+                        last_update = Instant::now();
+                    }
+                },
+            )?;
             match output {
                 Output::Text => text::write_text(&mut stdout, &scan, cli.details)?,
                 Output::Json => write_json(&mut stdout, &scan)?,
@@ -166,6 +192,13 @@ fn run(cli: Cli) -> Result<ScanStatus, Box<dyn std::error::Error>> {
                 Output::Html => web::write_cloud_html(&mut stdout, &scan)?,
             }
             scan.scan_status
+        }
+        Command::Mcp {
+            command: McpCommand::Serve { root, .. },
+        } => {
+            drop(stdout);
+            mcp::serve(&root)?;
+            return Ok(ScanStatus::Complete);
         }
     };
     stdout.flush()?;

@@ -114,6 +114,27 @@ Scan JSON uses **schema version 3** (tiers, newest activity age, cleanup
 candidates and groups).
 Cloud discovery has its own version 1 schema. No automatic actions are available.
 
+## Scan from an agent with MCP
+
+```sh
+what-i-am-storing mcp serve --stdio --root /absolute/path/to/folder
+```
+
+This command is launched by an MCP client, not used as an interactive
+terminal command. See the [client configuration examples](../SETUP.md#connect-a-local-mcp-client).
+It exposes only `scan_storage`. It uses the same scanner and default ranking
+as `scan --output json` and accepts no path arguments. A single optional
+integer argument, `limit` (0–100, default 20), caps rows in each ranked list
+and in the error list. It does not limit traversal or change totals.
+
+The tool returns `structuredContent` with `report` (scan schema v3) and
+`error_count` (the total number of scan errors, including omitted rows).
+The result includes the same JSON as text for clients that do not use
+structured results. Check `report.scan_status` before interpreting totals:
+permission failures produce `partial`, while an invalid root or inability to
+start the scan produces an explicit error. Each server runs one scan at a
+time. A client can cancel an in-flight call; no reports are saved.
+
 ## Open an offline HTML statistics report
 
 ```sh

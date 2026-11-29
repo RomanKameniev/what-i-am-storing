@@ -10,7 +10,7 @@ with the exact command to clean each one.
 
 [![CI](https://github.com/RomanKameniev/what-i-am-storing/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanKameniev/what-i-am-storing/actions/workflows/ci.yml)
 ![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)
-![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
+![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Setup](SETUP.md) · [Usage](docs/USAGE.md) · [Samples](samples/README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
@@ -30,7 +30,7 @@ with the exact command to clean each one.
 | 📈 **Progress history** | `--save` keeps every report plus a small log, so you can see how much space you freed. |
 | ☁️ **Cloud discovery** | Finds local iCloud, Google Drive, Dropbox, OneDrive, Box and pCloud folders. |
 | 🔒 **Read-only** | Never moves, deletes or uploads anything, and never opens file contents. |
-| 🤖 **Agent-friendly** | Stable JSON output today; an MCP server is planned. |
+| 🤖 **Agent-friendly** | Versioned JSON and a [local, read-only MCP server](SETUP.md#connect-a-local-mcp-client). |
 
 ## Quick start
 
@@ -102,6 +102,7 @@ allocated bytes × (1 + age in days, capped at 365).
 | `scan … --save` | Also save an HTML report into `./reports/` and update `history.jsonl` and `index.html` |
 | `history` | Saved scans and how much space changed (`--output text\|json\|html`) |
 | `cloud scan` | Local cloud-drive folders. Cloud quota is reported as unknown |
+| `mcp serve --stdio --root <absolute-folder>` | Let an MCP client scan one configured folder without saving or changing files |
 
 Exit codes: `0` complete, `1` partial (some paths unreadable), `2` error,
 `130` cancelled. All options are in the **[usage reference](docs/USAGE.md)**.
@@ -113,9 +114,10 @@ Exit codes: `0` complete, `1` partial (some paths unreadable), `2` error,
 | Inventory, tiers, Clean first, text/JSON/HTML reports | ✅ Available |
 | Saved reports and progress history | ✅ Available |
 | Cloud drive discovery | ✅ Available (no quota or transfers) |
+| Read-only MCP server for agents | ✅ Available |
 | Safe cleanup buttons (preview, approval, Trash first) | 🛠️ Planned |
 | Cloud offloading for one verified provider | 🛠️ Planned |
-| MCP server for agents, interactive terminal dashboard | 🛠️ Planned |
+| Interactive terminal dashboard | 🛠️ Planned |
 
 See the **[roadmap](ROADMAP.md)** for milestones and acceptance criteria, and
 **[design and safety](docs/DESIGN.md)** for the boundaries every future action

@@ -3,10 +3,10 @@
 **Status:** the initial read-only CLI implements live inventory and ranking
 from milestones 1 and 2. Saved reports, retention, pagination, and broader
 platform feasibility work remain open. Compact terminal tables and a
-self-contained read-only HTML dashboard are available. No mutation, MCP, live
-dashboard, or cloud transfer features are implemented. Local cloud-root discovery
-is available; account quota is deliberately unknown pending an authenticated
-integration.
+self-contained read-only HTML dashboard are available, as is a local MCP scan
+tool. No mutation, live dashboard, or cloud transfer features are implemented.
+Local cloud-root discovery is available; account quota is deliberately unknown
+pending an authenticated integration.
 
 ## Delivery strategy
 
@@ -187,10 +187,16 @@ Acceptance:
 
 **Depends on:** 2 for read-only tools; 3 before any action tools.
 
+The first slice is available: the official Rust SDK serves one read-only scan
+tool over stdio. The launch configuration pins the root, result rows are
+limited, and the tool returns the same versioned inventory and ranking as the
+CLI. See [client setup](SETUP.md#connect-a-local-mcp-client). Separate
+status/report tools, pagination, progress, and cloud discovery remain open.
+
 Work:
 
-- Implement stdio MCP using the official Rust SDK. Start with bounded scan,
-  scan-status, report, and later cloud-discovery tools.
+- Extend the stdio server with scan-status, report, and later cloud-discovery
+  tools.
 - Return typed, schema-versioned, paginated results with identifiers, progress,
   completeness, cancellation, and explicit errors. Keep logs off stdout.
 - Add cleanup planning only when milestone 3 exists. Default to read-only;

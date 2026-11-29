@@ -9,7 +9,7 @@ is a read-only command-line program: it never moves, deletes or uploads files.
 | --- | --- | --- |
 | macOS | Paths, cache rules and cloud folders are macOS-specific | `sw_vers` |
 | Xcode Command Line Tools | Provides the C linker Rust needs | `xcode-select -p` |
-| Rust 1.85 or newer (stable) | The project uses Rust edition 2024 | `rustc --version` |
+| Rust 1.88 or newer (stable) | Required by the Rust MCP SDK | `rustc --version` |
 | git | To get the code | `git --version` |
 | About 500 MB free | Build output in `target/` | |
 
@@ -25,7 +25,7 @@ xcode-select --install
 # Rust via rustup, the official installer
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 source "$HOME/.cargo/env"
-rustc --version    # must be 1.85 or newer
+rustc --version    # must be 1.88 or newer
 ```
 
 If you use Homebrew instead: `brew install rustup && rustup-init -y`.
@@ -108,6 +108,59 @@ open samples/reports/index.html
 
 This builds a small fake home folder in `/tmp/demo-home` and regenerates the
 sample reports from it. It needs the release build from step 3.
+
+## Connect a local MCP client
+
+Install the binary in step 3, then let your MCP client launch it. No daemon,
+API key, or other MCP server is required. Replace the example paths with the
+absolute path to the executable (normally under `~/.cargo/bin` after install)
+and to an existing folder you want to scan. Use a small, non-sensitive folder
+for the first run. The server will not accept a different root from the agent.
+
+**VS Code (Copilot harness):** add the server entry to `mcpServers` in your
+[Copilot MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+(`~/.copilot/mcp-config.json` or a workspace `.mcp.json`). Keep any existing
+entries and approve startup only if you recognize the command and scan root.
+
+```json
+{
+  "mcpServers": {
+    "what-i-am-storing": {
+      "type": "stdio",
+      "command": "/absolute/path/to/what-i-am-storing",
+      "args": ["mcp", "serve", "--stdio", "--root", "/absolute/path/to/folder"],
+      "tools": ["scan_storage"]
+    }
+  }
+}
+```
+
+**Claude Desktop:** add this entry under `mcpServers` in
+[Developer → Edit Config](https://modelcontextprotocol.io/docs/develop/connect-local-servers),
+then fully quit and reopen the app.
+
+```json
+{
+  "mcpServers": {
+    "what-i-am-storing": {
+      "command": "/absolute/path/to/what-i-am-storing",
+      "args": ["mcp", "serve", "--stdio", "--root", "/absolute/path/to/folder"]
+    }
+  }
+}
+```
+
+For any other local stdio client, use the same executable and arguments in its
+configuration format. In your client, ask: “Use `scan_storage` to summarize
+the largest storage candidates in the configured folder. Do not change files.”
+Check that the client actually called the tool and whether the scan is complete
+or partial. If the server does not start, check the client logs for an invalid
+binary path, scan root, or missing arguments.
+
+The server reads filesystem metadata, not content, and makes no network
+requests. Results include paths and names; an MCP client can send them to a
+remote model. Only configure folders you are comfortable sharing with that
+client. See the [tool reference](docs/USAGE.md#scan-from-an-agent-with-mcp).
 
 ## 6. Exit codes
 

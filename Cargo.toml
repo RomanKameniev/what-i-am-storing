@@ -2,14 +2,17 @@
 name = "what-i-am-storing"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT"
 description = "Inspect local disk usage and find large, potentially stale files"
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 ctrlc = "3.5"
+rmcp = { version = "3.12", default-features = false, features = ["macros", "server", "transport-io"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+tokio = { version = "1", features = ["rt", "sync"] }
 unicode-width = "0.2"
 
 [dev-dependencies]

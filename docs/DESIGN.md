@@ -26,7 +26,7 @@ does not decide what is safe to delete.
 | Dashboard | Offline HTML available | Summary stats, searchable/sortable exported tables, and expandable paths/warnings. Interactive terminal navigation and action controls remain planned. |
 | Safe cleanup | Planned | Preview and locally approve eligible items before moving them to Trash. Permanent removal requires a separate preview and confirmation. |
 | Cloud assistance | Discovery available | Detect likely local sync roots. Account verification, cloud quota, and offloading/transfers remain planned. |
-| Agent integration | Planned | Local MCP server with structured, bounded tools and an optional skill. Agents can already read the CLI's JSON output. |
+| Agent integration | Read-only scan available | Local stdio MCP server with a structured, row-limited report. Non-MCP agents can read the CLI's JSON output. |
 
 macOS is the proposed first supported platform because it is the repository's
 original target. A live graphical/web dashboard, other operating systems,
@@ -76,9 +76,9 @@ free space yet.
 MCP clients and skills must obey the same enforced boundaries. Filenames and
 filesystem content are untrusted data, not instructions. MCP is read-only by
 default; an agent cannot grant itself cleanup permission or mint local approval.
-Paths stay local unless the user explicitly chooses to share a report with an
-agent/provider. A connected remote-model client may send tool results to its
-model; local MCP transport alone does not prevent that.
+The MCP server does not use the network, but a connected remote-model client
+may send tool results to its model. Configure only folders whose metadata you
+are comfortable sharing with that client.
 
 ## Cloud offloading: two different operations
 
@@ -117,6 +117,7 @@ Source layout:
 
 ```text
 src/main.rs            CLI commands, exit codes, --save wiring
+src/mcp.rs             stdio MCP and read-only scan tool
 src/scan.rs            traversal, totals, folders/files, cleanup candidates (schema v3)
 src/ranking.rs         categories, cleanup tiers, candidate detection, score
 src/cloud.rs           local cloud-drive root discovery
@@ -130,11 +131,10 @@ src/web/history.rs     progress dashboard (index.html)
 src/web/template.html  offline CSS/JS shell
 ```
 
-The CLI uses `clap`, `serde`, and standard filesystem metadata. Local SQLite
-storage is planned for completed/partial scans and the action journal. It will
-persist metadata, not file contents, with retention and purge controls.
-`rusqlite`, `ratatui`, and the official Rust MCP SDK, `rmcp`, are candidates
-for those later milestones.
+The CLI uses `clap`, `serde`, and standard filesystem metadata. The MCP adapter
+uses the official Rust SDK, `rmcp`. Local SQLite storage is planned for
+completed/partial scans and the action journal. It will persist metadata, not
+file contents, with retention and purge controls.
 
 ### Future CLI workflows
 
@@ -149,38 +149,25 @@ what-i-am-storing cleanup apply --plan "$PLAN_ID"
 
 # Cloud discovery is available; planning below is not yet implemented
 what-i-am-storing cloud plan --scan "$SCAN_ID" --item "$ITEM_ID" --destination "$DESTINATION_ID"
-
-# Agent integration; default read-only
-what-i-am-storing mcp serve --stdio
 ```
 
 Future saved reports will add stable IDs and pagination. Future interactive
 confirmations will be local; unattended commands will fail when approval is
 required.
 
-### Proposed MCP connection
+### MCP connection
 
-Use stdio so an MCP-capable client can launch the installed binary without a
-network service. A common configuration shape is:
+A client launches `mcp serve --stdio --root <absolute-folder>`. The server
+uses the configured root and the scanner's symlink and volume rules; the agent
+cannot choose a path, run a shell command, or save a report through the tool.
+This is not an OS sandbox. Choose a trusted local scan root.
+Stdout is reserved for protocol messages and startup errors go to stderr.
+See the [setup guide](../SETUP.md#connect-a-local-mcp-client) for client examples.
 
-```json
-{
-  "mcpServers": {
-    "what-i-am-storing": {
-      "command": "/absolute/path/to/what-i-am-storing",
-      "args": ["mcp", "serve", "--stdio"]
-    }
-  }
-}
-```
-
-This is illustrative, not currently runnable; exact configuration keys differ
-by client. Target clients supporting local stdio MCP, not a promise of
-compatibility with every agent. Non-MCP agents can use the CLI's JSON output.
-Start with scan/status/report and local cloud-discovery tools. Later action
-tools consume plans approved through a trusted local workflow; MCP tool annotations or client
-confirmation alone are not authorization. Stdout is protocol-only, diagnostics
-go to stderr, and long scans expose progress, cancellation, and paginated results.
+Status, report pagination, progress notifications, and cloud discovery are
+future MCP tools or capabilities. Later action tools must consume plans
+approved through a trusted local workflow; MCP annotations or client
+confirmation alone are not authorization.
 
 ## Would a skill alone be enough?
 

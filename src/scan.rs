@@ -10,8 +10,11 @@ use std::fs::{self, Metadata};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const DEFAULT_MIN_BYTES: u64 = 1;
+const DEFAULT_STALE_DAYS: u64 = 90;
+pub const DEFAULT_LIMIT: usize = 20;
 
 #[derive(Args)]
 pub struct ScanOptions {
@@ -19,23 +22,37 @@ pub struct ScanOptions {
     #[arg(long, value_name = "RELATIVE_PATH")]
     exclude: Vec<PathBuf>,
     /// Only list files with at least this many allocated bytes.
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = DEFAULT_MIN_BYTES)]
     min_bytes: u64,
     /// Only list files with at least this many known activity-age days.
     #[arg(long)]
     min_age_days: Option<u64>,
     /// Files at or above this activity age are potentially stale.
-    #[arg(long, default_value_t = 90)]
+    #[arg(long, default_value_t = DEFAULT_STALE_DAYS)]
     stale_days: u64,
     /// File order; folders follow priority order or allocated size.
-    #[arg(long, value_enum, default_value = "priority")]
+    #[arg(long, value_enum, default_value_t = Sort::Priority)]
     sort: Sort,
     /// Only display folders up to this depth relative to the root (1 = direct children).
     #[arg(long)]
     folder_depth: Option<usize>,
     /// Maximum number of rows in each file and folder list.
-    #[arg(long, default_value_t = 20)]
+    #[arg(long, default_value_t = DEFAULT_LIMIT)]
     limit: usize,
+}
+
+impl ScanOptions {
+    pub fn with_limit(limit: usize) -> Self {
+        Self {
+            exclude: Vec::new(),
+            min_bytes: DEFAULT_MIN_BYTES,
+            min_age_days: None,
+            stale_days: DEFAULT_STALE_DAYS,
+            sort: Sort::Priority,
+            folder_depth: None,
+            limit,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Serialize, ValueEnum)]
@@ -255,22 +272,26 @@ struct Inventory {
     errors: Vec<ScanIssue>,
 }
 
-pub fn scan(
-    root: &Path,
-    options: &ScanOptions,
-    cancelled: &AtomicBool,
-    mut progress: impl FnMut(usize),
-) -> io::Result<Report> {
+pub fn resolve_root(root: &Path) -> io::Result<(PathBuf, Metadata)> {
     let supplied: PathBuf = root.components().collect();
     let root_error = |error| path_error("cannot scan", root, error);
-    let root_metadata = fs::symlink_metadata(&supplied).map_err(root_error)?;
-    if !root_metadata.is_dir() {
+    let metadata = fs::symlink_metadata(&supplied).map_err(root_error)?;
+    if !metadata.is_dir() {
         return Err(root_error(io::Error::new(
             io::ErrorKind::InvalidInput,
             "not a directory (symlink roots are not followed)",
         )));
     }
-    let root = supplied.canonicalize().map_err(root_error)?;
+    Ok((supplied.canonicalize().map_err(root_error)?, metadata))
+}
+
+pub fn scan(
+    root: &Path,
+    options: &ScanOptions,
+    cancelled: impl Fn() -> bool,
+    mut progress: impl FnMut(usize),
+) -> io::Result<Report> {
+    let (root, root_metadata) = resolve_root(root)?;
     let root_device = root_metadata.dev();
     let exclusions = options
         .exclude
@@ -289,7 +310,7 @@ pub fn scan(
     let mut examined = 0;
 
     while let Some((path, parent)) = pending.pop() {
-        if cancelled.load(Ordering::Relaxed) {
+        if cancelled() {
             break;
         }
         examined += 1;
@@ -332,7 +353,7 @@ pub fn scan(
                 totals: Totals::default(),
                 candidate: None,
             });
-            let children = inventory.children(&path, cancelled, folder);
+            let children = inventory.children(&path, &cancelled, folder);
             pending.extend(
                 children
                     .into_iter()
@@ -401,12 +422,17 @@ impl Inventory {
         }
     }
 
-    fn children(&mut self, path: &Path, cancelled: &AtomicBool, folder: usize) -> Vec<PathBuf> {
+    fn children(
+        &mut self,
+        path: &Path,
+        cancelled: impl Fn() -> bool,
+        folder: usize,
+    ) -> Vec<PathBuf> {
         let mut children = Vec::new();
         match fs::read_dir(path) {
             Ok(entries) => {
                 for entry in entries {
-                    if cancelled.load(Ordering::Relaxed) {
+                    if cancelled() {
                         self.mark_unscanned(Some(folder));
                         break;
                     }
@@ -499,8 +525,13 @@ impl Inventory {
         self.files.push((path, parent, row));
     }
 
-    fn report(mut self, root: &Path, options: &ScanOptions, cancelled: &AtomicBool) -> Report {
-        if cancelled.load(Ordering::Relaxed) {
+    fn report(
+        mut self,
+        root: &Path,
+        options: &ScanOptions,
+        cancelled: impl Fn() -> bool,
+    ) -> Report {
+        if cancelled() {
             for folder in &mut self.folders {
                 folder.totals.has_unscanned_descendants = true;
             }
@@ -657,7 +688,7 @@ impl Inventory {
         Report {
             schema_version: 3,
             root: root.into(),
-            scan_status: if cancelled.load(Ordering::Relaxed) {
+            scan_status: if cancelled() {
                 ScanStatus::Cancelled
             } else if self.errors.is_empty() {
                 ScanStatus::Complete

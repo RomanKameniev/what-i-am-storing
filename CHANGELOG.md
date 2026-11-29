@@ -8,7 +8,14 @@ change the command line or the JSON fields; each JSON format has its own
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Local stdio MCP server with a read-only `scan_storage` tool for one
+  configured folder. See [client setup](SETUP.md#connect-a-local-mcp-client).
+
+### Changed
+
+- Building from source now requires Rust 1.88 or newer for the MCP SDK.
 
 ## [0.1.0] - 2026-11-29
 
