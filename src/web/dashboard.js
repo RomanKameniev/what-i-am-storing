@@ -95,6 +95,17 @@ const renderState = (next) => {
   element("report").querySelectorAll(":scope > header, :scope > aside.notice, :scope > footer").forEach((node) => {
     node.remove();
   });
+  element("report-summary").replaceChildren();
+  const reportCleanup = element("report").querySelector(":scope > section.cleanup");
+  if (state.cleanup_enabled && reportCleanup) {
+    // The interactive list replaces the report's read-only cleanup section in the same position.
+    while (element("report").firstChild !== reportCleanup) {
+      element("report-summary").append(element("report").firstChild);
+    }
+    reportCleanup.remove();
+    const searchBlock = [...element("report-summary").children].find((node) => node.querySelector("#search"));
+    if (searchBlock) element("report").prepend(searchBlock);
+  }
   initializeReport();
   element("allowed-roots").replaceChildren();
   for (const root of state.allowed_roots) {
@@ -161,7 +172,7 @@ const renderCandidates = () => {
     const detail = document.createElement("small");
     detail.textContent = `${candidate.allocated_size} on disk · ${candidate.kind}. ${candidate.disabled_reason || "Eligible for preview; contents will be checked again."}`;
     label.append(path, detail);
-    if (candidate.disabled_reason && !candidate.suggested_root) {
+    if (candidate.guidance) {
       const guidance = document.createElement("small");
       guidance.className = "guidance";
       guidance.textContent = candidate.guidance;
@@ -222,6 +233,7 @@ const renderProgress = (progress) => {
 
 const waitForScan = async () => {
   element("scan-progress").hidden = false;
+  element("report-summary").replaceChildren();
   element("report").replaceChildren();
   element("candidates").replaceChildren();
   try {

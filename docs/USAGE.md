@@ -251,7 +251,9 @@ and retains it only for the browser session.
    excluded/unscanned subtrees are disabled; a complete scan is required.
    Tool-managed stores inside protected app data, such as the pnpm store in
    `~/Library/pnpm`, are never moved to Trash; the row shows the tool's own
-   cleanup command (`pnpm store prune`). The Folders table in the report can
+   cleanup command (`pnpm store prune`). With `--enable-cleanup`, this
+   selectable list replaces the report's read-only cleanup tables, so each
+   location appears once, with its guidance. The Folders table in the report can
    show both `node_modules` and its packages as "Clean first"; that is
    informational, and the cleanup list never contains nested duplicates.
 4. Click **Preview selected folders**. Each immutable plan shows its exact
