@@ -1,13 +1,14 @@
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 const POLICY_FILE: &str = "policy.json";
 const LOCK_FILE: &str = "policy.lock";
+pub(super) const ACTION_JOURNAL_FILE: &str = "actions.jsonl";
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub(super) struct Policy {
@@ -210,6 +211,44 @@ impl StateStore {
         }
     }
 
+    pub fn append_action_journal(&self, record: &[u8]) -> io::Result<()> {
+        if record.contains(&b'\n') || record.contains(&b'\r') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cleanup journal records must occupy one line",
+            ));
+        }
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(self.directory.join(ACTION_JOURNAL_FILE))?;
+        self.check_private_file(&file)?;
+        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if result == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        let length = file.metadata()?.len();
+        if length > 0 {
+            file.seek(SeekFrom::End(-1))?;
+            let mut last_byte = [0];
+            file.read_exact(&mut last_byte)?;
+            if last_byte[0] != b'\n' {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "cleanup action journal has an incomplete final record",
+                ));
+            }
+        }
+        file.seek(SeekFrom::End(0))?;
+        file.write_all(record)?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+        File::open(&self.directory)?.sync_all()
+    }
+
     pub fn remove_plan(&self, id: &str) -> io::Result<()> {
         validate_id(id)?;
         remove_if_exists(&self.directory.join(plan_file(id)))?;
@@ -376,5 +415,33 @@ mod tests {
         let state = parent.path().join("cleanup");
         std::os::unix::fs::symlink(target.path(), &state).unwrap();
         assert!(StateStore::at(&state).is_err());
+    }
+
+    #[test]
+    fn action_journal_is_private_and_refuses_incomplete_lines() {
+        let parent = tempfile::tempdir().unwrap();
+        let state = StateStore::at(&parent.path().join("cleanup")).unwrap();
+        state
+            .append_action_journal(br#"{"event":"started"}"#)
+            .unwrap();
+
+        let path = state.directory.join(ACTION_JOURNAL_FILE);
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(fs::read(&path).unwrap(), b"{\"event\":\"started\"}\n");
+
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"{")
+            .unwrap();
+        assert_eq!(
+            state
+                .append_action_journal(br#"{"event":"succeeded"}"#)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }

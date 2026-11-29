@@ -2,7 +2,8 @@
 
 **Status:** the read-only scan/report flow implements live inventory and ranking from
 milestones 1 and 2. CLI cleanup now has persistent bounded action-root policy,
-private 15-minute plans, plan-bound approval, and Trash-first application.
+private 15-minute plans, plan-bound approval, Trash-first application, and a
+private action journal.
 Restore tracking, dashboard controls, retention, pagination, and broader
 platform feasibility work remain open.
 Compact terminal tables and a self-contained read-only HTML dashboard are
@@ -161,9 +162,10 @@ No cleanup permissions are needed.
 15-minute plan for one recognized tier-1 cache/build-artifact folder, require
 interactive plan-bound approval, recheck observed metadata, and move that
 folder to the OS Trash. `cleanup revoke-root` invalidates outstanding plans;
-`cleanup list-roots` inspects policy. Scanning, reports, and MCP remain
-read-only. Journaling and restore are not implemented. The native Trash API
-is path-based, so a concurrent replacement race remains between final
+`cleanup list-roots` inspects policy. The private JSONL action journal records
+approved starts, cancellations, and Trash success/failure outcomes. Restore is
+not implemented. The native Trash API is path-based, so a concurrent
+replacement race remains between final
 revalidation and the OS handoff; this is a known limitation, not the final
 release safety boundary.
 
@@ -173,13 +175,16 @@ Work:
   Scanning a location never grants mutation authority.
 - Done: create private, immutable, 15-minute plans for exact item identities;
   bind them to a policy revision and capture observed metadata and totals.
+- Done: journal each approved apply before and after the Trash handoff, record
+  cancellation and failure outcomes, and leave an unmatched start record if
+  the process stops before its result can be written.
 - Replace the initial path-based recheck/action boundary with execution that
   closes check-then-act path races using appropriate native/descriptor-based
   operations; reject actions whose safety cannot be established.
 - Require trusted local approval bound to a plan; revalidate policy,
   containment, identity, and metadata at execution time.
-- Move supported items to native Trash, journal outcomes, and support restoring
-  tracked items without overwriting existing files.
+- Move supported items to native Trash and support restoring tracked items
+  without overwriting existing files.
 - Offer separately confirmed permanent removal only for exact tracked items
   where native behavior is safely understood. Never empty all Trash or remove
   arbitrary whole-home/volume trees.

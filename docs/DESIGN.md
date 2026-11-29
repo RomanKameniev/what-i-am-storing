@@ -24,7 +24,7 @@ does not decide what is safe to delete.
 | Inventory | Available | Scan one explicitly selected folder and list names, full paths, logical size, locally allocated size, timestamps, and scan errors. |
 | Ranked recommendations | Available for review | Rank files and folder subtrees by space and age; show counts, reasons, path-based cleanup warnings, and unverified byte estimates. Action eligibility is not assessed. |
 | Dashboard | Offline HTML available | Summary stats, searchable/sortable exported tables, and expandable paths/warnings. Interactive terminal navigation and action controls remain planned. |
-| Safe cleanup | CLI policy and plan/apply available | Persistently allow bounded action roots, create private 15-minute plans, and approve a specific plan before moving one eligible regenerable folder to Trash. Journal/restore, dashboard actions, and race-resistant native execution remain planned. |
+| Safe cleanup | CLI policy, plan/apply, and outcome journal available | Persistently allow bounded action roots, create private 15-minute plans, approve a specific plan, and journal cancellation and reported outcomes when moving one eligible regenerable folder to Trash. Restore, dashboard actions, and race-resistant native execution remain planned. |
 | Cloud assistance | Discovery available | Detect likely local sync roots. Account verification, cloud quota, and offloading/transfers remain planned. |
 | Agent integration | Read-only scan available | Local stdio MCP server with a structured, row-limited report. Non-MCP agents can read the CLI's JSON output. |
 
@@ -67,8 +67,9 @@ interactive CLI command and local approval; no automatic cleanup or upload.
   between final metadata recheck and OS handoff. The current CLI actions are
   not the final race-resistant boundary required for the cleanup release.
 - The initial action uses the operating-system Trash. It never empties Trash or
-  permanently removes data. Restore is through Finder where supported; no
-  action journal or in-app restore is available yet.
+  permanently removes data. A private action journal records plan starts,
+  cancellation, and reported Trash outcomes. Restore is through Finder where
+  supported; no in-app restore is available yet.
 - Explicit scan roots and separate action allowlists; permission to scan is not
   permission to change data. No default whole-home or whole-volume cleanup.
 - System locations, application/library data, backup stores, and tool state are
@@ -148,30 +149,28 @@ src/web/template.html  offline CSS/JS shell
 
 The CLI uses `clap`, `serde`, and standard filesystem metadata. The MCP adapter
 uses the official Rust SDK, `rmcp`. Local SQLite storage is planned for
-completed/partial scans and the action journal. It will persist metadata, not
-file contents, with retention and purge controls.
+completed/partial scans and will persist metadata, not file contents, with
+retention and purge controls. Cleanup outcomes are currently appended to a
+private `actions.jsonl` journal.
 
-### Future CLI workflows
+### CLI workflows
 
 ```sh
-# Initial interactive cleanup operation
-what-i-am-storing cleanup "$HOME" --item "Library/Caches/example"
+# Current local cleanup flow; the action root must first be allowlisted
+what-i-am-storing cleanup plan "$HOME/Library/Caches" --item "example"
+what-i-am-storing cleanup apply "$PLAN_ID"
 
-# Saved reports by stable ID (the reports/ folder and `history` exist today)
+# Planned saved-report workflows
 what-i-am-storing report --scan "$SCAN_ID" --sort priority --limit 50
 what-i-am-storing dashboard --scan "$SCAN_ID"
-
-# Future durable plans; the current CLI action is a one-shot preview/approval
-what-i-am-storing cleanup plan --scan "$SCAN_ID" --item "$ITEM_ID"
-what-i-am-storing cleanup apply --plan "$PLAN_ID"
 
 # Cloud discovery is available; planning below is not yet implemented
 what-i-am-storing cloud plan --scan "$SCAN_ID" --item "$ITEM_ID" --destination "$DESTINATION_ID"
 ```
 
-Future saved reports will add stable IDs and pagination. Future interactive
-confirmations will be local; unattended commands will fail when approval is
-required.
+Cleanup plans are private, expire after 15 minutes, and are single-use. Saved
+reports will add stable IDs and pagination. Future interactive confirmations
+will be local; unattended commands will fail when approval is required.
 
 ### MCP connection
 

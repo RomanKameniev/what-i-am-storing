@@ -391,6 +391,11 @@ fn apply_plan_with_store(
     write_preview(output, &plan, &preview)?;
     let expected = format!("TRASH {id}");
     if !request_confirmation(input, output, &expected)? {
+        append_action_event(store, id, &preview, "cancelled", None).map_err(|error| {
+            io::Error::other(format!(
+                "cleanup was cancelled but the cancellation could not be recorded in the action journal: {error}"
+            ))
+        })?;
         writeln!(output, "No approval received. Nothing was moved.")?;
         return Ok(());
     }
@@ -414,9 +419,30 @@ fn apply_plan_with_store(
         ));
     }
     store.claim_plan(id)?;
-    move_to_trash(&preview.target).map_err(|error| {
+    append_action_event(store, id, &preview, "started", None).map_err(|error| {
         io::Error::other(format!(
-            "cleanup plan was consumed but Trash failed; review the item before creating a new plan: {error}"
+            "cleanup plan was consumed but the action journal could not record the start; no item was moved: {error}"
+        ))
+    })?;
+    if let Err(trash_error) = move_to_trash(&preview.target) {
+        return match append_action_event(
+            store,
+            id,
+            &preview,
+            "failed",
+            Some(trash_error.to_string()),
+        ) {
+            Ok(()) => Err(io::Error::other(format!(
+                "cleanup plan was consumed but Trash failed; the failure was recorded in the action journal: {trash_error}"
+            ))),
+            Err(journal_error) => Err(io::Error::other(format!(
+                "cleanup plan was consumed and Trash failed: {trash_error}; additionally, the failure could not be recorded in the action journal: {journal_error}"
+            ))),
+        };
+    }
+    append_action_event(store, id, &preview, "succeeded", None).map_err(|error| {
+        io::Error::other(format!(
+            "the item was moved to Trash but completion could not be recorded in the action journal: {error}"
         ))
     })?;
     writeln!(
@@ -424,6 +450,60 @@ fn apply_plan_with_store(
         "Moved to Trash. Space may remain occupied until you empty Trash."
     )?;
     Ok(())
+}
+
+fn append_action_event(
+    store: &state::StateStore,
+    plan_id: &str,
+    preview: &Preview,
+    event: &'static str,
+    error: Option<String>,
+) -> io::Result<()> {
+    let target_identity = preview
+        .entries
+        .iter()
+        .find(|entry| entry.relative_path == preview.relative_item)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cleanup plan does not contain the selected item's identity",
+            )
+        })?;
+    let record = ActionJournalRecord {
+        schema_version: 1,
+        plan_id,
+        event,
+        timestamp: unix_seconds()?,
+        original_path_hex: hex_encode(preview.target.as_os_str().as_bytes()),
+        root_device: preview.root_device,
+        root_inode: preview.root_inode,
+        target_device: target_identity.device,
+        target_inode: target_identity.inode,
+        file_count: preview.file_count,
+        logical_bytes: preview.logical_bytes,
+        allocated_bytes: preview.allocated_bytes,
+        error,
+    };
+    let bytes = serde_json::to_vec(&record)?;
+    store.append_action_journal(&bytes)
+}
+
+#[derive(Serialize)]
+struct ActionJournalRecord<'a> {
+    schema_version: u32,
+    plan_id: &'a str,
+    event: &'static str,
+    timestamp: u64,
+    original_path_hex: String,
+    root_device: u64,
+    root_inode: u64,
+    target_device: u64,
+    target_inode: u64,
+    file_count: usize,
+    logical_bytes: u128,
+    allocated_bytes: u128,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 fn write_preview(output: &mut impl Write, plan: &StoredPlan, preview: &Preview) -> io::Result<()> {
@@ -1190,6 +1270,11 @@ mod tests {
                 .unwrap()
                 .contains("Nothing was moved")
         );
+        let journal_path = parent.path().join("cleanup-state/actions.jsonl");
+        let records = fs::read_to_string(journal_path).unwrap();
+        let event: serde_json::Value =
+            serde_json::from_str(records.lines().next().unwrap()).unwrap();
+        assert_eq!(event["event"], "cancelled");
 
         let approval = format!("TRASH {id}\n");
         let mut moved = None;
@@ -1222,6 +1307,120 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("already been used")
+        );
+    }
+
+    #[test]
+    fn cleanup_apply_journals_start_before_trash_and_success_afterward() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        let candidate = root.join("Library/Caches/example");
+        fs::create_dir_all(&candidate).unwrap();
+        fs::write(candidate.join("cache.db"), b"cache data").unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+        allow_root_with_store(&root, &mut Cursor::new(b"ALLOW\n"), &mut Vec::new(), &store)
+            .unwrap();
+        let mut output = Vec::new();
+        create_plan_with_store(
+            &root,
+            Path::new("Library/Caches/example"),
+            &mut output,
+            &store,
+        )
+        .unwrap();
+        let id = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .strip_prefix("Cleanup plan created: ")
+            .unwrap()
+            .to_owned();
+        let journal_path = parent.path().join("cleanup-state/actions.jsonl");
+        let approval = format!("TRASH {id}\n");
+
+        apply_plan_with_store(
+            &id,
+            &mut Cursor::new(approval.as_bytes()),
+            &mut Vec::new(),
+            |_| {
+                let first = fs::read_to_string(&journal_path).unwrap();
+                let started: serde_json::Value =
+                    serde_json::from_str(first.lines().next().unwrap()).unwrap();
+                assert_eq!(started["event"], "started");
+                assert_eq!(started["plan_id"], id);
+                Ok(())
+            },
+            &store,
+        )
+        .unwrap();
+
+        let records = fs::read_to_string(journal_path).unwrap();
+        let events: Vec<serde_json::Value> = records
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["event"], "started");
+        assert_eq!(events[1]["event"], "succeeded");
+        assert_eq!(
+            events[0]["original_path_hex"],
+            events[1]["original_path_hex"]
+        );
+        assert_eq!(events[0]["target_inode"], events[1]["target_inode"]);
+    }
+
+    #[test]
+    fn cleanup_apply_journals_trash_failure() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("action-root");
+        let candidate = root.join("Library/Caches/example");
+        fs::create_dir_all(&candidate).unwrap();
+        fs::write(candidate.join("cache.db"), b"cache data").unwrap();
+        let store = state::StateStore::at(&parent.path().join("cleanup-state")).unwrap();
+        allow_root_with_store(&root, &mut Cursor::new(b"ALLOW\n"), &mut Vec::new(), &store)
+            .unwrap();
+        let mut output = Vec::new();
+        create_plan_with_store(
+            &root,
+            Path::new("Library/Caches/example"),
+            &mut output,
+            &store,
+        )
+        .unwrap();
+        let id = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .strip_prefix("Cleanup plan created: ")
+            .unwrap()
+            .to_owned();
+        let approval = format!("TRASH {id}\n");
+        let error = apply_plan_with_store(
+            &id,
+            &mut Cursor::new(approval.as_bytes()),
+            &mut Vec::new(),
+            |_| Err(io::Error::other("simulated Trash failure")),
+            &store,
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("Trash failed"));
+        let journal_path = parent.path().join("cleanup-state/actions.jsonl");
+        let records = fs::read_to_string(journal_path).unwrap();
+        let events: Vec<serde_json::Value> = records
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["event"], "started");
+        assert_eq!(events[1]["event"], "failed");
+        assert!(
+            events[1]["error"]
+                .as_str()
+                .unwrap()
+                .contains("simulated Trash failure")
         );
     }
 

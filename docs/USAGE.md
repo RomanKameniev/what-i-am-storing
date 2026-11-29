@@ -249,12 +249,22 @@ highly.
 
 The selected folder is moved to the operating system Trash, which may not free
 space until Trash is emptied. The tool never empties Trash or permanently
-removes files. Restore through Finder where supported; there is no action
-journal or in-app restore flow. The offline HTML report still cannot execute
-cleanup actions. The OS Trash API accepts paths, so the final recheck cannot
-eliminate a concurrent replacement race between recheck and handoff. Treat the
-preview as a point-in-time review and do not run cleanup on folders being
-changed by another process.
+removes files. Restore through Finder where supported; in-app restore is not
+available. Each approved apply is recorded in the private
+`~/Library/Application Support/what-i-am-storing/cleanup/actions.jsonl` journal.
+It stores one `started` record before the Trash handoff and a `succeeded` or
+`failed` record afterward. A cancelled confirmation is recorded as
+`cancelled`. Paths are stored as lossless hexadecimal bytes. A `started` record
+without a later outcome means the process stopped during the handoff; review the
+item in Finder before taking further action. The journal tracks outcomes, not
+the Trash destination, so it is not an in-app restore mechanism. An incomplete
+final journal line blocks later cleanup attempts rather than being silently
+discarded; preserve and inspect the journal before repairing it.
+
+The offline HTML report still cannot execute cleanup actions. The OS Trash API
+accepts paths, so the final recheck cannot eliminate a concurrent replacement
+race between recheck and handoff. Treat the preview as a point-in-time review
+and do not run cleanup on folders being changed by another process.
 
 ## Discover local cloud-drive roots
 

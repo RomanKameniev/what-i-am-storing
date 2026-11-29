@@ -12,6 +12,10 @@ change the command line or the JSON fields; each JSON format has its own
 
 - Local stdio MCP server with a read-only `scan_storage` tool for one
   configured folder. See [client setup](SETUP.md#connect-a-local-mcp-client).
+- Bounded CLI cleanup with persistent action-root policy, private expiring
+  plans, plan-bound approval, and Trash-first application. Cleanup outcomes
+  and cancellations are recorded in a private JSONL action journal; restore
+  and race-resistant native execution remain unavailable.
 
 ### Changed
 
